@@ -128,6 +128,14 @@ From the first release that includes the bridge, `brew upgrade` keeps your AirPr
 programs and the service but leaves the setting in `/Library/Application Support/SpliX`;
 `brew uninstall --zap --cask splix-macos` removes that too.
 
+## The trust question on the iPhone
+
+Each Mac's bridge has its own certificate for the encrypted connection, made the first time
+a device connects. An iPhone or iPad remembers it. If the certificate changes, the device
+says this is not the printer it knows and asks whether to trust it; answer yes once. This
+happens after you uninstall SpliX completely and install it again, because uninstalling
+deletes the certificate. Upgrading, and turning AirPrint off and on, keep it.
+
 ## Uninstall
 
 `sudo /Library/Printers/SpliX/splix-uninstall.sh` removes the driver and everything described

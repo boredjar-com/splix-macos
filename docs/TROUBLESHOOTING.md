@@ -35,6 +35,7 @@ Start with `/Library/Printers/SpliX/splix-airprint status`. Background: [AIRPRIN
 | The iPhone says the job was sent, nothing prints | The job is waiting in the Mac's print queue (printer off, out of paper, jammed) | **System Settings → Printers & Scanners**, open the printer's queue |
 | The iPhone reports an error when printing | The Mac's queue refused the job, or the format is not PDF or JPEG | Look at the last lines of `/Library/Application Support/SpliX/AirPrint/service/log/service.log`. A title longer than about 245 bytes is refused: rename and print again |
 | The iPhone shows the printer under an old name, even after selecting it again | iOS remembers a printer by its address and keeps the name it first saw there | On the iPhone: ⓘ next to the printer → Forget This Printer, then select it again |
+| The iPhone says this is not the usual printer and asks whether to trust it | The bridge's certificate changed, which happens after a full uninstall and reinstall | Accept once. If it appears without having reinstalled, check that nobody else on the network shares a printer under the same name |
 | `on` says this macOS has no `ippeveprinter` | The macOS version does not ship the tool the bridge needs | Not supported on that macOS |
 | The page comes out in the wrong paper size | The queue's default paper is not the paper in the tray | `sudo lpadmin -p QUEUE -o PageSize=A4` (or `Letter`…); the bridge follows within seconds |
 
