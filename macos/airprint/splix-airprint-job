@@ -1,0 +1,102 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Run by ippeveprinter for every job an iPhone or iPad sends:
+#     splix-airprint-job FILE
+# Forwards the document to the SpliX print queue with lp. From there the Mac's queue owns the
+# job, retries included, exactly as for a job printed from the Mac.
+#
+# The job's details arrive in the environment (CONTENT_TYPE, IPP_*). They come from whoever is
+# on the network, so each one is checked against a fixed shape before it reaches lp, values are
+# only ever passed as quoted arguments, and nothing is evaluated.
+#
+# iOS draws the page itself and sends a PDF. For "2 pages per sheet" that PDF is landscape, and
+# macOS's PDF filter does not rotate it unless asked: fit-to-page does, and it changes neither
+# the size nor the position of a page that already fits.
+set -u
+PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH     # the system's own tools, whatever the caller's PATH
+self_dir="$(cd "$(dirname "$0")" && pwd)"
+. "$self_dir/splix-airprint-lib.sh"
+
+file="${1:-}"
+type="${CONTENT_TYPE:-}"
+ppd="${PPD:-}"                       # ippeveprinter exports the path of the bridge's PPD copy
+queue="${SPLIX_AIRPRINT_QUEUE:-}"    # set by the service when it starts the bridge
+if [ -z "$queue" ] && [ -n "$ppd" ]; then queue="$(basename "$ppd" .ppd)"; fi
+
+size=0
+if [ -f "$file" ]; then size="$(wc -c < "$file" | tr -d ' ')"; fi
+
+# done_with STATUS RESULT [MESSAGE]: no copy of the document outlives the hand-over, and the
+# log gets format, size, queue and result, never the job's name. ippeveprinter also keeps what
+# this script prints in a file beside the document, named after the job (NAME.prn): it is
+# empty, but its name is the job's name, so it goes too.
+done_with() {
+  if [ -n "$file" ]; then
+    local base="${file##*/}"
+    rm -f -- "$file" "${file%/*}/${base%.*}.prn"
+  fi
+  local q t
+  q="$(printf '%s' "${queue:-none}" | LC_ALL=C tr -cd 'A-Za-z0-9._-' | head -c 64)"
+  t="$(printf '%s' "${type:-none}" | LC_ALL=C tr -cd 'A-Za-z0-9/.+_-' | head -c 64)"
+  splix_log "job ${q:-none} ${t:-none} $size $2"
+  if [ -n "${3:-}" ]; then echo "ERROR: $3" >&2; fi
+  exit "$1"
+}
+
+[ -f "$file" ] || done_with 1 failed "SpliX AirPrint received no document."
+splix_is_queue "$queue" || done_with 1 failed "SpliX AirPrint has no print queue for this printer."
+case "$type" in
+  application/pdf|image/jpeg) ;;
+  *) done_with 1 failed "SpliX AirPrint cannot print ${type:-an unnamed format}; it accepts PDF and JPEG." ;;
+esac
+
+copies="${IPP_COPIES:-}"
+case "$copies" in ""|*[!0-9]*) copies=1 ;; esac
+if [ "${#copies}" -gt 3 ] || [ "$((10#$copies))" -lt 1 ]; then copies=1; else copies="$((10#$copies))"; fi
+
+title="$(printf '%s' "${IPP_JOB_NAME:-}" | LC_ALL=C tr -d '\000-\037\177')"
+if [ "$(printf '%s' "$title" | wc -c)" -gt 255 ]; then     # 255 bytes is IPP's own limit for a name
+  title="$(printf '%s' "$title" | head -c 255 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)"
+fi
+[ -n "$title" ] || title="AirPrint"
+
+args=(-d "$queue" -n "$copies" -t "$title" -o fit-to-page)
+
+# Paper: iOS gives the size in hundredths of a millimetre. Use it only when it is one of the
+# sizes in the queue's own PPD (in either orientation); otherwise the queue's default applies.
+media=""
+if [ -n "${IPP_MEDIA_COL:-}" ] && [ -r "$ppd" ]; then
+  x="$(printf '%s' "$IPP_MEDIA_COL" | sed -n 's/.*x-dimension=\([0-9]\{1,7\}\)[^0-9].*/\1/p')"
+  y="$(printf '%s' "$IPP_MEDIA_COL" | sed -n 's/.*y-dimension=\([0-9]\{1,7\}\)[^0-9].*/\1/p')"
+  if [ -n "$x" ] && [ -n "$y" ]; then
+    media="$(awk -v x="$x" -v y="$y" '
+      function near(a, b) { return (a - b <= 2) && (b - a <= 2) }
+      BEGIN { w = x * 72 / 2540; h = y * 72 / 2540 }
+      /^\*PaperDimension / {
+        name = $2; sub(/\/.*/, "", name); sub(/:$/, "", name)
+        if (match($0, /"[0-9.]+ [0-9.]+"/)) {
+          split(substr($0, RSTART + 1, RLENGTH - 2), d, " ")
+          if ((near(d[1], w) && near(d[2], h)) || (near(d[1], h) && near(d[2], w))) { print name; exit }
+        }
+      }' "$ppd")"
+    case "$media" in ""|*[!A-Za-z0-9._-]*) media="" ;; esac
+  fi
+fi
+[ -z "$media" ] || args+=(-o "media=$media")
+
+# Two-sided: only when this printer really has a duplexer (its PPD copy keeps the option).
+case "${IPP_SIDES:-}" in
+  one-sided|two-sided-long-edge|two-sided-short-edge)
+    if [ -r "$ppd" ] && grep -q '^\*OpenUI \*Duplex' "$ppd"; then args+=(-o "sides=$IPP_SIDES"); fi ;;
+esac
+
+ranges="${IPP_PAGE_RANGES:-}"
+ranges_shape='^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$'
+if [ "${#ranges}" -le 100 ] && [[ "$ranges" =~ $ranges_shape ]]; then args+=(-o "page-ranges=$ranges"); fi
+
+if out="$("$SPLIX_LP" "${args[@]}" -- "$file" 2>&1)"; then
+  done_with 0 ok
+else
+  reason="$(printf '%s' "$out" | LC_ALL=C tr -d '\000-\037\177' | head -c 200)"
+  done_with 1 failed "the Mac's print queue did not accept the job (${reason:-no reason given})."
+fi

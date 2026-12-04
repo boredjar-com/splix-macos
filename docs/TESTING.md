@@ -27,3 +27,55 @@ Caveats worth knowing:
   tools must pace themselves (≥ 12 s between connections).
 * Debug logging (`cupsctl --debug-logging`) is the only way to see the filter's `DEBUG:`
   lines in `/var/log/cups/error_log`.
+
+
+## AirPrint bridge
+
+### Proven by hand before the bridge was written (2026-12-04)
+
+macOS 27.2.1, an iPhone, the Samsung ML-2160 behind an AirPort Express. Each run used a
+temporary `ippeveprinter` started by hand, forwarding to the existing queue with `lp`.
+
+| Scenario | Result |
+|----------|--------|
+| iPhone finds an `ippeveprinter` advertised with `-r _print,_universal` | found, connects over `ipps://` |
+| A document from the iPhone | arrives as `application/pdf`; printed, matches the preview |
+| A photo from the Photos app | arrives as `application/pdf`; printed correctly |
+| No printer details given to `ippeveprinter` | it advertises US Letter and iOS lays the page out as Letter; with `-P <queue PPD>` it is A4 |
+| The same, run by launchd as `_lp` with its own `HOME` | works: TLS, Bonjour, job queued as `_lp` |
+| PPD copy without the Duplex option | "double-sided" no longer offered on the iPhone |
+| 2 pages per sheet, forwarded with plain `lp` | iOS sends a landscape page; printed unrotated and cut off |
+| 2 pages per sheet, forwarded with `lp -o fit-to-page` | rotated, matches the preview |
+
+### Automated
+
+`./tests/airprint.sh` (wired into both CI workflows; so far run only on macOS 27.2.1): the command's state handling, the job handler (including
+hostile job names and values), the PPD copy for all 82 PPDs, a real `ippeveprinter` bridge on a
+local port receiving a job over IPP, the supervisor (port taken, printer deleted, bridge
+crashing, stale files), the package contents, and a guard that Apple's `cgpdftoraster` still
+rotates a landscape page with `fit-to-page` without resizing it.
+
+### Acceptance of the packaged bridge
+
+Run on 2026-12-04: macOS 27.2.1 (Apple silicon, FileVault on), an iPhone, a Samsung ML-2160 behind an AirPort Express, package built from this branch with the Developer ID binaries. Empty results were not run.
+
+| Case | Expected | Result |
+|------|----------|--------|
+| Fresh install | Printer not visible on the iPhone; no service, no state folder, no background item | pass: package installed as an upgrade; no LaunchDaemon, no `/Library/Application Support/SpliX`, no bridge process; `status` says `off` |
+| First `on` | Asks for the administrator password once | pass: without root it exits 4 and creates nothing; with the password it creates the state folders (`enabled` root:admin 775; `service` root:wheel 755 with `home` and `spool` _lp 700, `log`, `ppd`, `run` _lp 755), registers the LaunchDaemon and the bridge is up in under 6 s as `_lp`, started by the signed launcher, on port 8631, advertised with `_universal`, TLS answering |
+| Background-item notice shown by macOS at first `on` | Record its exact text and how the item is named under Login Items | macOS 27.2.1, Spanish: "Actividad en segundo plano de las apps. El software de BORED JAR SL puede ejecutarse en segundo plano. Puedes gestionar la actividad en segundo plano en el panel «Ítems de inicio y extensiones»." The launcher's Developer ID signature is what names it |
+| Print a document | Matches the preview | pass: two documents printed from the iPhone through the installed bridge (queue jobs 110 and 111, one A4 sheet each, forwarded with `fit-to-page` and `media=A4`); reported as matching the preview |
+| `off`, then `on` again | No password | pass, no password: `off` leaves no marker, no process and nothing advertised (launchd: not running, last exit 0); `on` brings the bridge back in under 6 s |
+| 2 pages per sheet | Rotated, matches the preview | reported fine; not identifiable in the queue's records (the iPhone lays the sheet out itself). Confirmed on paper earlier the same day with the same forwarding (`fit-to-page`) |
+| A photo | Matches the preview | reported fine: two large PDFs (6.2 MB and 0.6 MB), one sheet each (jobs 112 and 113), from the iPhone and an iPad |
+| 2 copies | Two sheets | pass: the iPhone sends `copies=2`; the Mac's queue got it and printed two sheets (job 119) |
+| Pages 2–3 of a longer document | Only those pages | pass: an 8-page document printed whole on 8 sheets (job 117), then pages 2–3 as 2 sheets (job 118). The iPhone sends no page range: it cuts the PDF itself. Which pages came out was checked by eye |
+| Change the queue's default paper with `lpadmin -p QUEUE -o PageSize=Letter`, print, and set it back | The iPhone lays the page out for the new paper within seconds | pass (bridge side): after `lpadmin … -o PageSize=Letter` the bridge reported `na_letter_8.5x11in` within 7 s, and A4 again after setting it back. Not printed from the iPhone in Letter |
+| Name shown on a device that had used another printer at the same address | (found during this run) | An iPhone and an iPad that had used the morning's hand-started test printer on port 8631 kept showing its name, "Samsung ML-2160 (prueba SpliX)", after selecting the new one; the bridge itself reported only the new name. With the bridge moved to port 8632 both showed "Samsung ML-2160 AirPrint". iOS keys a remembered printer by address. Consequence: each printer now keeps its port for good, and the default first port is 8632 |
+| Rename the printer in Printers & Scanners (try a name with an apostrophe), `off` and `on` | The iPhone shows the new name in full | pass (name side), done with `lpadmin -D` and a description holding an apostrophe and an accented letter: `lpoptions` prints it wrapped in single quotes with the apostrophe unescaped, and the bridge's name keeps it whole. Not checked on the iPhone; description restored |
+| Restart the Mac, log in, log out, then print | Printer visible at the login window, prints | not run |
+| Remove the programs and queues the way the Homebrew cask's `uninstall` does, then install the package | Still on afterwards | pass: service unregistered, queue, receipt and files removed, state folder left alone; after installing again the installer re-created the queue (same device URI, PPD identical) and re-registered the service, and the printer was shared again on the same port and under the same name without anyone running `on` |
+| `off` | Printer gone from the iPhone within seconds; no bridge process left | pass on the Mac: within 4 s no marker, no process, nothing advertised. Not watched on the iPhone |
+| Upgrade the package while on | Still on afterwards | pass: still on, service restarted on the new scripts within 1 s, new name advertised and the old one gone |
+| Uninstall | No service, no files, not visible | pass, run with the bridge on: no driver folder, no PPDs, no LaunchDaemon, no state folder, launchd no longer knows the service, no process, nothing advertised, port closed, receipt gone, queue removed |
+| Idle cost with one printer shared | A few MB per process, 0.0% CPU | supervisor 2.0 MB resident and 0.02 s of CPU in 60 s; bridge 3.1 MB and no CPU |

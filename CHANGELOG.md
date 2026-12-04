@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+* **Print from iPhone and iPad.** A Mac that prints through SpliX can now share its printer
+  over AirPrint: `sudo /Library/Printers/SpliX/splix-airprint on` (`off`, `status`). Off by
+  default; installing the driver registers no background service. See `docs/AIRPRINT.md`.
+* The bridge uses macOS's own `ippeveprinter`, runs under the printing service account, offers
+  the iPhone the paper sizes of the print queue, keeps no copy of what is printed and does
+  not log job names. Two-sided printing is offered only for printers with a duplexer.
+* Each shared printer keeps the same port for good: iPhones remember a printer by its address.
+* The installer carries the setting across upgrades; the uninstaller removes the service and
+  its state. New tests: `./tests/airprint.sh` (no printer, no root, nothing advertised).
+
 ## 2.0.1-macos4 — 2026-10-17
 
 * Icon: printers added with a SpliX PPD show the SpliX icon in System Settings

@@ -9,6 +9,14 @@ TOP="$(cd "$(dirname "$0")/.." && pwd)"
 VER="${1:-2.0.1}"          # file name, e.g. 2.0.1-macos2
 PKGVER="${VER%%-*}"        # Installer wants a numeric version, e.g. 2.0.1
 STAGE="$TOP/build/pkgroot"; SCRIPTS="$TOP/build/pkgscripts"; RES="$TOP/build/pkgres"
+# A checkout inside iCloud Drive (or a Finder "duplicate") can bring files back into build/ppds
+# as "name 2.ppd.gz" after the folder was wiped and rebuilt. Every file there becomes a driver
+# in the package, so anything that is not a plain model name stops the build.
+for p in "$TOP/build/ppds/"*.ppd.gz; do
+  case "$(basename "$p")" in
+    *[!A-Za-z0-9._-]*) echo "unexpected file in build/ppds: '$(basename "$p")' (an iCloud or Finder duplicate?). Remove it and run again." >&2; exit 1 ;;
+  esac
+done
 rm -rf "$STAGE" "$SCRIPTS" "$RES"
 mkdir -p "$STAGE/Library/Printers/SpliX" "$STAGE/Library/Printers/PPDs/Contents/Resources" "$SCRIPTS" "$RES"
 # cp -X: no extended attributes. (Under a process with com.apple.provenance tracking, i.e. apps
@@ -18,7 +26,16 @@ cp -X "$TOP/build/rastertoqpdl" "$STAGE/Library/Printers/SpliX/rastertoqpdl"
 cp -X "$TOP/macos/splix-autosetup.sh" "$STAGE/Library/Printers/SpliX/splix-autosetup.sh"
 cp -X "$TOP/macos/uninstall.sh" "$STAGE/Library/Printers/SpliX/splix-uninstall.sh"
 cp -X "$TOP/assets/SpliX.icns" "$STAGE/Library/Printers/SpliX/SpliX.icns"
+# AirPrint bridge. Only files in the driver's folder: the LaunchDaemon is registered by the
+# first "splix-airprint on", never by installing, so a Mac that does not use it gets nothing.
+AIRPRINT_PLIST=com.boredjar.splix-macos.airprint.plist
+for f in splix-airprint splix-airprint-service splix-airprint-job splix-airprint-lib.sh "$AIRPRINT_PLIST"; do
+  cp -X "$TOP/macos/airprint/$f" "$STAGE/Library/Printers/SpliX/$f"
+done
+# The signed program launchd starts; it runs splix-airprint-service (see macos/airprint/launcher.c).
+cp -X "$TOP/build/splix-airprint-launcher" "$STAGE/Library/Printers/SpliX/splix-airprint-launcher"
 chmod 755 "$STAGE/Library/Printers/SpliX/"*
+chmod 644 "$STAGE/Library/Printers/SpliX/$AIRPRINT_PLIST"
 # Flat layout: Apple's cups-driverd ignores subfolders, "Select Software…" would not list them.
 for p in "$TOP/build/ppds/"*.ppd.gz; do cp -X "$p" "$STAGE/Library/Printers/PPDs/Contents/Resources/SpliX-$(basename "$p")"; done
 chmod 644 "$STAGE/Library/Printers/PPDs/Contents/Resources/"SpliX-*.ppd.gz
@@ -26,11 +43,17 @@ cat > "$SCRIPTS/postinstall" <<'POST'
 #!/bin/bash
 chown -R root:wheel /Library/Printers/SpliX /Library/Printers/PPDs/Contents/Resources/SpliX-*.ppd.gz
 chmod 755 /Library/Printers/SpliX/rastertoqpdl /Library/Printers/SpliX/splix-autosetup.sh /Library/Printers/SpliX/splix-uninstall.sh
-chmod 644 /Library/Printers/SpliX/SpliX.icns
+chmod 755 /Library/Printers/SpliX/splix-airprint /Library/Printers/SpliX/splix-airprint-service /Library/Printers/SpliX/splix-airprint-job /Library/Printers/SpliX/splix-airprint-lib.sh /Library/Printers/SpliX/splix-airprint-launcher
+chmod 644 /Library/Printers/SpliX/SpliX.icns /Library/Printers/SpliX/com.boredjar.splix-macos.airprint.plist
 rm -rf /Library/Printers/PPDs/Contents/Resources/SpliX   # legacy subfolder layout
 launchctl kickstart -k system/org.cups.cupsd || true
 sleep 2
 /Library/Printers/SpliX/splix-autosetup.sh || true
+# AirPrint bridge: a fresh install registers nothing. Where it was set up before (an upgrade,
+# or a Homebrew upgrade, which uninstalls first), register the service again so it stays on.
+if [ -d "/Library/Application Support/SpliX/AirPrint/enabled" ]; then
+  /Library/Printers/SpliX/splix-airprint register || true
+fi
 exit 0
 POST
 chmod 755 "$SCRIPTS/postinstall"

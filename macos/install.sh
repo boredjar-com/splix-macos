@@ -10,6 +10,7 @@ FILTER_DIR=/Library/Printers/SpliX
 PPD_DIR=/Library/Printers/PPDs/Contents/Resources   # must be flat: Apple's cups-driverd does not scan subfolders
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 1; }
 [ -x "$TOP/build/rastertoqpdl" ] || { echo "nothing built; run ./macos/build.sh first"; exit 1; }
+[ -x "$TOP/build/splix-airprint-launcher" ] || { echo "launcher not built; run ./macos/build.sh first"; exit 1; }
 
 install -d -o root -g wheel -m 755 "$FILTER_DIR"
 rm -rf "$PPD_DIR/SpliX" "$PPD_DIR"/SpliX-*.ppd.gz   # drop any previous layout
@@ -18,6 +19,13 @@ install -o root -g wheel -m 755 "$TOP/build/rastertoqpdl" "$FILTER_DIR/rastertoq
 install -o root -g wheel -m 755 "$TOP/macos/splix-autosetup.sh" "$FILTER_DIR/splix-autosetup.sh"
 install -o root -g wheel -m 755 "$TOP/macos/uninstall.sh" "$FILTER_DIR/splix-uninstall.sh"
 install -o root -g wheel -m 644 "$TOP/assets/SpliX.icns" "$FILTER_DIR/SpliX.icns"
+# AirPrint bridge (off until "splix-airprint on"; see docs/AIRPRINT.md).
+install -o root -g wheel -m 755 "$TOP/macos/airprint/splix-airprint" "$FILTER_DIR/splix-airprint"
+install -o root -g wheel -m 755 "$TOP/macos/airprint/splix-airprint-service" "$FILTER_DIR/splix-airprint-service"
+install -o root -g wheel -m 755 "$TOP/macos/airprint/splix-airprint-job" "$FILTER_DIR/splix-airprint-job"
+install -o root -g wheel -m 755 "$TOP/macos/airprint/splix-airprint-lib.sh" "$FILTER_DIR/splix-airprint-lib.sh"
+install -o root -g wheel -m 644 "$TOP/macos/airprint/com.boredjar.splix-macos.airprint.plist" "$FILTER_DIR/com.boredjar.splix-macos.airprint.plist"
+install -o root -g wheel -m 755 "$TOP/build/splix-airprint-launcher" "$FILTER_DIR/splix-airprint-launcher"
 for p in "$TOP/build/ppds/"*.ppd.gz; do install -o root -g wheel -m 644 "$p" "$PPD_DIR/SpliX-$(basename "$p")"; done
 echo "installed $FILTER_DIR/rastertoqpdl and $(ls "$PPD_DIR"/SpliX-*.ppd.gz | wc -l | tr -d ' ') PPDs"
 
@@ -32,6 +40,10 @@ done
 if [ $restart -eq 1 ]; then
   launchctl kickstart -k system/org.cups.cupsd && echo "cupsd restarted (PPD list refreshed)"
   sleep 1
+fi
+# Where AirPrint was already set up, register the service again so it runs the new scripts.
+if [ -d "/Library/Application Support/SpliX/AirPrint/enabled" ]; then
+  "$FILTER_DIR/splix-airprint" register || true
 fi
 if [ ${#add[@]} -eq 3 ]; then
   name="${add[0]}"; uri="${add[1]}"; model="${add[2]}"

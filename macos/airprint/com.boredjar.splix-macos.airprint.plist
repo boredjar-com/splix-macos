@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.boredjar.splix-macos.airprint</string>
+  <key>UserName</key><string>_lp</string>
+  <key>GroupName</key><string>_lp</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>HOME</key><string>/Library/Application Support/SpliX/AirPrint/service/home</string></dict>
+  <key>ProgramArguments</key>
+  <array><string>/Library/Printers/SpliX/splix-airprint-launcher</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>QueueDirectories</key>
+  <array><string>/Library/Application Support/SpliX/AirPrint/enabled</string></array>
+  <key>ThrottleInterval</key><integer>2</integer>
+  <key>ProcessType</key><string>Background</string>
+</dict>
+</plist>

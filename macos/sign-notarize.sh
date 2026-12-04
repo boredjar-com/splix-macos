@@ -18,10 +18,11 @@ INST_ID="${SPLIX_INSTALLER_IDENTITY:-$(security find-identity -v -p basic | sed 
 PROFILE="${SPLIX_NOTARY_PROFILE:-splix-notary}"
 [ -n "$INST_ID" ] || { echo "no Developer ID Installer certificate in keychain"; exit 1; }
 
-echo "== building filter signed with: $APP_ID"
+echo "== building filter and AirPrint launcher signed with: $APP_ID"
 make -C "$TOP/macos" clean >/dev/null
 make -C "$TOP/macos" SIGN_ID="$APP_ID" >/dev/null
 codesign --verify --strict --verbose=2 "$TOP/build/rastertoqpdl"
+codesign --verify --strict --verbose=2 "$TOP/build/splix-airprint-launcher"
 "$TOP/macos/gen-ppds.sh" >/dev/null
 "$TOP/macos/make-pkg.sh" "$VER" >/dev/null
 UNSIGNED="$TOP/build/SpliX-macOS-$VER.pkg"; SIGNED="$TOP/build/SpliX-macOS-$VER-signed.pkg"

@@ -1,0 +1,249 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# splix-airprint-service: keeps one AirPrint bridge running for every printer that is "on".
+#
+# launchd runs it, through the signed splix-airprint-launcher, as the printing service account
+# (_lp), never as root, and only while the enabled folder holds something (QueueDirectories in
+# the LaunchDaemon). A bridge is Apple's
+# /usr/bin/ippeveprinter: it shows up on the network as an AirPrint printer and hands every job
+# to splix-airprint-job, which forwards it to the print queue.
+#
+# The loop looks at the markers every few seconds. With every bridge healthy a pass uses shell
+# builtins only (no process is started), so an idle Mac pays nothing measurable for it.
+# What each bridge is doing is written to RUN_DIR (QUEUE.pid, .port, .name) for "status".
+# ippeveprinter's own output is discarded: it names every job, and job names are not kept.
+set -u
+PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH     # the system's own tools, whatever the caller's PATH
+self_dir="$(cd "$(dirname "$0")" && pwd)"
+. "$self_dir/splix-airprint-lib.sh"
+umask 022                                           # run files are read by "status" from any account
+
+QUICK_DEATH=5        # a bridge that lives less than this many seconds probably could not start
+
+# has_entries: the same test launchd applies to the folder. Any entry counts, even a stray
+# file: leaving while launchd still sees one would only get the service started again.
+has_entries() {
+  local f
+  for f in "$ENABLED_DIR"/* "$ENABLED_DIR"/.[!.]* "$ENABLED_DIR"/..?*; do
+    if [ -e "$f" ] || [ -L "$f" ]; then return 0; fi
+  done
+  return 1
+}
+
+# nap SECONDS: wait without starting a process, and wake at once when a signal arrives.
+nap() {
+  if [ "$wake_fd" -eq 1 ]; then read -r -t "$1" -u 9 _ 2>/dev/null; else sleep "$1"; fi
+  return 0
+}
+
+# read_number FILE: sets $number to the number a run file holds, or to nothing if it holds
+# anything else. It sets a variable instead of printing so that reading costs no subshell.
+number=""
+read_number() {
+  number=""
+  if [ -f "$1" ]; then read -r number < "$1"; fi
+  case "$number" in ""|*[!0-9]*) number="";; esac
+}
+
+bridge_alive() {
+  read_number "$RUN_DIR/$1.pid"
+  [ -n "$number" ] && kill -0 "$number" 2>/dev/null
+}
+
+# port_usable PORT QUEUE: nothing listens on PORT (IPv4 or IPv6), no bridge of ours has just
+# been given it (a bridge takes a moment before it listens), and it is not the port kept for
+# another printer, running or not.
+port_usable() {
+  local f
+  for f in "$RUN_DIR"/*.port; do
+    read_number "$f"
+    if [ "$number" = "$1" ]; then return 1; fi
+  done
+  for f in "$PORT_DIR"/*; do
+    [ -f "$f" ] || continue
+    [ "${f##*/}" != "$2" ] || continue
+    read_number "$f"
+    if [ "$number" = "$1" ]; then return 1; fi
+  done
+  ! nc -z 127.0.0.1 "$1" >/dev/null 2>&1 && ! nc -z ::1 "$1" >/dev/null 2>&1
+}
+
+# choose_port QUEUE: sets $port. An iPhone remembers a printer by its address, this Mac and the
+# port, and shows it under the name it had then. So a printer keeps its port across restarts
+# and while other printers come and go; otherwise a phone could end up printing on a different
+# printer than the one it names. The port is remembered once a bridge has stayed up on it (see
+# settle), and the printer moves only if it must: its port is taken by another program, or its
+# bridge has died at once on it twice running (see bridge_exited).
+choose_port() {
+  local queue="$1" first kept tries=0
+  read_number "$RUN_DIR/$queue.skipto"; first="$number"
+  if [ -z "$first" ]; then
+    read_number "$PORT_DIR/$queue"; kept="$number"      # port_usable reads numbers too
+    if [ -n "$kept" ] && port_usable "$kept" "$queue"; then port="$kept"; return 0; fi
+  fi
+  if [ -z "$first" ] || [ "$first" -lt "$SPLIX_AIRPRINT_BASE_PORT" ] || [ "$first" -gt $((SPLIX_AIRPRINT_BASE_PORT + 200)) ]; then
+    first="$SPLIX_AIRPRINT_BASE_PORT"
+  fi
+  port="$first"
+  while [ $tries -lt 200 ]; do
+    if port_usable "$port" "$queue"; then return 0; fi
+    port=$((port + 1)); tries=$((tries + 1))
+  done
+  return 1
+}
+
+# settle QUEUE: once a bridge has outlived the quick-death window, the port it runs on becomes
+# the printer's own. Not before: a port tried while a bridge keeps dying must not replace the
+# one the phones already know.
+settle() {
+  local queue="$1" started
+  read_number "$RUN_DIR/$queue.started"; started="$number"
+  [ $((SECONDS - ${started:-0})) -ge $QUICK_DEATH ] || return 0
+  read_number "$RUN_DIR/$queue.port"
+  if [ -n "$number" ]; then printf '%s\n' "$number" > "$PORT_DIR/$queue" 2>/dev/null; fi
+  rm -f "$RUN_DIR/$queue.skipto" "$RUN_DIR/$queue.quick"
+  : > "$RUN_DIR/$queue.settled"
+}
+
+start_bridge() {
+  local queue="$1" port="" name args
+  printf '%s\n' "$SECONDS" > "$RUN_DIR/$queue.started"       # also paces restarts if it keeps dying
+  rm -f "$RUN_DIR/$queue.checked" "$RUN_DIR/$queue.settled"
+  rm -rf "$SPOOL_DIR/$queue"                                  # a document caught by a crash does not stay
+  mkdir -m 700 "$SPOOL_DIR/$queue"
+  if ! splix_make_bridge_ppd "$SPLIX_CUPS_PPD_DIR/$queue.ppd" "$PPD_DIR/$queue.ppd"; then
+    splix_log "cannot read the PPD of $queue"; return 1
+  fi
+  # Same file time as the queue's PPD, so "newer than the copy" means "changed since", even if
+  # the PPD carries a date in the future (a clock that was set back).
+  touch -r "$SPLIX_CUPS_PPD_DIR/$queue.ppd" "$PPD_DIR/$queue.ppd"
+  if ! choose_port "$queue"; then splix_log "no free port for $queue"; return 1; fi
+  name="$(splix_bridge_name "$queue")"
+  args=(-p "$port" -d "$SPOOL_DIR/$queue" -r "$SPLIX_AIRPRINT_DNSSD" -P "$PPD_DIR/$queue.ppd" -c "$self_dir/splix-airprint-job")
+  # ippeveprinter's built-in web page lets anyone on the network change the paper it reports.
+  if [ $web_forms_off -eq 1 ]; then args=(--no-web-forms "${args[@]}"); fi
+  SPLIX_AIRPRINT_QUEUE="$queue" "$SPLIX_IPPEVEPRINTER" "${args[@]}" "$name" > /dev/null 2>&1 9>&- &
+  printf '%s\n' "$!"    > "$RUN_DIR/$queue.pid"
+  printf '%s\n' "$port" > "$RUN_DIR/$queue.port"
+  printf '%s\n' "$name" > "$RUN_DIR/$queue.name"
+  splix_log "start $queue port $port"
+}
+
+# forget_bridge QUEUE: the bridge is gone; keep only when it was last started and where not to retry.
+forget_bridge() { rm -f "$RUN_DIR/$1.pid" "$RUN_DIR/$1.port" "$RUN_DIR/$1.name" "$RUN_DIR/$1.checked" "$RUN_DIR/$1.settled"; }
+
+# bridge_exited QUEUE: a bridge was found dead. Say how it ended. One death at once is retried
+# on the same port (it may have nothing to do with the port: a Mac still starting up, say); a
+# second one running makes the next start try the port above, in case something the probe
+# cannot see is holding this one.
+bridge_exited() {
+  local queue="$1" pid port started life status=0 strikes
+  read_number "$RUN_DIR/$queue.pid"; pid="$number"
+  read_number "$RUN_DIR/$queue.port"; port="$number"
+  read_number "$RUN_DIR/$queue.started"; started="$number"
+  if [ -n "$pid" ]; then wait "$pid" 2>/dev/null; status=$?; fi
+  life=$((SECONDS - ${started:-0}))
+  splix_log "bridge of $queue exited after ${life}s (status $status)"
+  if [ $life -lt $QUICK_DEATH ] && [ -n "$port" ]; then
+    read_number "$RUN_DIR/$queue.quick"; strikes=$(( ${number:-0} + 1 ))
+    if [ $strikes -ge 2 ]; then
+      printf '%s\n' $((port + 1)) > "$RUN_DIR/$queue.skipto"; rm -f "$RUN_DIR/$queue.quick"
+    else
+      printf '%s\n' "$strikes" > "$RUN_DIR/$queue.quick"
+    fi
+  else
+    rm -f "$RUN_DIR/$queue.skipto" "$RUN_DIR/$queue.quick"
+  fi
+  forget_bridge "$queue"
+}
+
+# queue_changed QUEUE: has the queue's PPD changed since this bridge copied it (another default
+# paper, or another driver)? File times compare in whole seconds, so a change made in the very
+# second the copy was taken would never show: the contents are compared once, shortly after
+# the bridge started, and from then on the file time is enough.
+queue_changed() {
+  local queue="$1" src="$SPLIX_CUPS_PPD_DIR/$1.ppd" copy="$PPD_DIR/$1.ppd" started same=0
+  if [ "$src" -nt "$copy" ]; then return 0; fi
+  if [ -e "$RUN_DIR/$queue.checked" ]; then return 1; fi
+  read_number "$RUN_DIR/$queue.started"; started="$number"
+  [ $((SECONDS - ${started:-0})) -ge 2 ] || return 1
+  : > "$RUN_DIR/$queue.checked"
+  if splix_make_bridge_ppd "$src" "$copy.check" && cmp -s "$copy" "$copy.check"; then same=1; fi
+  rm -f "$copy.check"
+  [ $same -eq 0 ]
+}
+
+stop_bridge() {
+  local queue="$1" pid
+  read_number "$RUN_DIR/$queue.pid"; pid="$number"
+  if [ -n "$pid" ] && kill "$pid" 2>/dev/null; then wait "$pid" 2>/dev/null; fi
+  forget_bridge "$queue"; rm -f "$RUN_DIR/$queue.started" "$RUN_DIR/$queue.skipto" "$RUN_DIR/$queue.quick"
+  rm -rf "$SPOOL_DIR/$queue"                      # nothing a client sent stays on disk
+  splix_log "stop $queue"
+}
+
+pass() {
+  local f queue started
+  # Stop what is no longer wanted: the marker went away (turned off) or the queue was deleted.
+  # Every bridge this run started has a QUEUE.started file. The names come straight from the
+  # file list and are never handed back to the shell to expand: a queue may be called "*".
+  for f in "$RUN_DIR"/*.started; do
+    [ -f "$f" ] || continue
+    queue="${f##*/}"; queue="${queue%.started}"
+    if [ ! -e "$ENABLED_DIR/$queue" ] || [ ! -f "$SPLIX_CUPS_PPD_DIR/$queue.ppd" ]; then stop_bridge "$queue"; fi
+  done
+  # Start, revive or refresh what is wanted. Marker names are untrusted: only an existing
+  # SpliX queue gets a bridge, everything else is left alone.
+  for f in "$ENABLED_DIR"/*; do
+    [ -e "$f" ] || continue
+    queue="${f##*/}"
+    if [ -f "$RUN_DIR/$queue.started" ]; then
+      if bridge_alive "$queue"; then
+        if [ ! -e "$RUN_DIR/$queue.settled" ]; then settle "$queue"; fi
+        if queue_changed "$queue"; then       # follow the queue: new settings, or no longer ours
+          stop_bridge "$queue"
+          if splix_is_queue "$queue"; then start_bridge "$queue"; fi
+        fi
+        continue
+      fi
+      if [ -f "$RUN_DIR/$queue.pid" ]; then bridge_exited "$queue"; fi
+      read_number "$RUN_DIR/$queue.started"; started="$number"
+      [ $((SECONDS - ${started:-0})) -ge "$SPLIX_AIRPRINT_RESTART_DELAY" ] || continue
+    fi
+    if splix_is_queue "$queue"; then start_bridge "$queue"; else rm -f "$RUN_DIR/$queue.started" "$RUN_DIR/$queue.skipto" "$RUN_DIR/$queue.quick"; fi
+  done
+}
+
+shutdown() {
+  local f queue
+  trap '' TERM INT
+  for f in "$RUN_DIR"/*.started; do
+    [ -f "$f" ] || continue
+    queue="${f##*/}"; stop_bridge "${queue%.started}"
+  done
+  rm -f "$RUN_DIR"/* 2>/dev/null
+  splix_log "service stop"
+  exit 0
+}
+
+# The folders are made by "splix-airprint register" as root; this account cannot make them.
+if [ ! -d "$RUN_DIR" ] || [ ! -w "$RUN_DIR" ] || [ ! -d "$SPOOL_DIR" ] || [ ! -d "$PPD_DIR" ]; then
+  echo "splix-airprint-service: $SERVICE_DIR is not set up; run: sudo $self_dir/splix-airprint on" >&2
+  sleep 30                                         # launchd would start it again at once
+  exit 1
+fi
+rm -f "$RUN_DIR"/* "$RUN_DIR"/.wake 2>/dev/null    # run files from a crash or a power cut
+chmod 700 "$SPOOL_DIR" 2>/dev/null                 # documents in transit are nobody else's to read
+rm -rf "$SPOOL_DIR"/* 2>/dev/null                  # and none caught by a crash stays
+wake_fd=0
+if mkfifo "$RUN_DIR/.wake" 2>/dev/null && exec 9<>"$RUN_DIR/.wake"; then wake_fd=1; fi
+rm -f "$RUN_DIR/.wake"                             # the open descriptor is enough; leave no pipe on disk
+web_forms_off=0
+if "$SPLIX_IPPEVEPRINTER" --help 2>&1 | grep -q -e '--no-web-forms'; then web_forms_off=1; fi
+trap shutdown TERM INT
+splix_log "service start"
+while has_entries; do
+  pass
+  nap "$SPLIX_AIRPRINT_INTERVAL"
+done
+shutdown

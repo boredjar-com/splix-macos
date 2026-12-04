@@ -38,6 +38,12 @@ Attach `splix-debug.log` (scrub user names if you care), `sw_vers`, `uname -m` a
    `gh release upload vX.Y.Z-macosN build/SpliX-macOS-X.Y.Z-macosN.pkg build/SHA256SUMS.txt --clobber`.
    Apple requires the filter signed with Developer ID Application + hardened runtime + timestamp
    and the package with Developer ID Installer; the script does all of it and staples the ticket.
+4. Update the Homebrew cask in `boredjar-com/homebrew-tap` (version and sha256). Since the
+   AirPrint bridge, its `uninstall` stanza must also carry
+   `launchctl: "com.boredjar.splix-macos.airprint"` and delete
+   `/Library/LaunchDaemons/com.boredjar.splix-macos.airprint.plist`, and a `zap` stanza must
+   delete `/Library/Application Support/SpliX`. Never list that folder under `uninstall`:
+   `brew upgrade` runs `uninstall` first and would switch AirPrint off for everyone.
 
 ## License
 

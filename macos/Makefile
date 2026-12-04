@@ -2,7 +2,10 @@
 # Builds the SpliX `rastertoqpdl` CUPS filter as a universal (arm64 + x86_64)
 # macOS binary, with JBIG support linked statically from JBIG-KIT.
 #
-# Usage:  make -C macos            -> build/rastertoqpdl
+# Also builds the small launcher of the AirPrint bridge (macos/airprint/launcher.c), signed the
+# same way, so that macOS can attribute the bridge's background service to the project.
+#
+# Usage:  make -C macos            -> build/rastertoqpdl, build/splix-airprint-launcher
 #         make -C macos clean
 
 TOP        := $(abspath $(CURDIR)/..)
@@ -29,7 +32,9 @@ JBIG_SRCS  := $(JBIG)/jbig85.c $(JBIG)/jbig_ar.c
 OBJS       := $(patsubst $(SPLIX)/src/%.cpp,$(BUILD)/obj/%.o,$(SPLIX_SRCS)) \
               $(patsubst $(JBIG)/%.c,$(BUILD)/obj/%.o,$(JBIG_SRCS))
 
-all: $(BUILD)/rastertoqpdl
+LAUNCHER   := $(BUILD)/splix-airprint-launcher
+
+all: $(BUILD)/rastertoqpdl $(LAUNCHER)
 
 $(BUILD)/obj/%.o: $(SPLIX)/src/%.cpp
 	@mkdir -p $(dir $@)
@@ -43,6 +48,12 @@ $(BUILD)/rastertoqpdl: $(OBJS)
 	$(CXX) $(LDFLAGS) $^ -o $@
 	if [ "$(SIGN_ID)" = "-" ]; then codesign --force --sign - --identifier org.splix.rastertoqpdl $@; \
 	else codesign --force --sign "$(SIGN_ID)" --options runtime --timestamp --identifier org.splix.rastertoqpdl $@; fi
+
+$(LAUNCHER): $(TOP)/macos/airprint/launcher.c
+	@mkdir -p $(BUILD)
+	$(CC) $(COMMON) -Wall -Wextra $< -o $@
+	if [ "$(SIGN_ID)" = "-" ]; then codesign --force --sign - --identifier com.boredjar.splix-macos.airprint $@; \
+	else codesign --force --sign "$(SIGN_ID)" --options runtime --timestamp --identifier com.boredjar.splix-macos.airprint $@; fi
 
 clean:
 	rm -rf $(BUILD)

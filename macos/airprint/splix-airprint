@@ -1,0 +1,235 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# splix-airprint: lets iPhones and iPads print to this Mac's SpliX printers over AirPrint.
+#
+#     splix-airprint status [--plain]     what is shared, and under which name
+#     splix-airprint on  [QUEUE...]       share these printers (all SpliX printers if none named)
+#     splix-airprint off [QUEUE...]       stop sharing them (everything if none named)
+#
+# A printer is "on" when a marker file with its queue name exists in the enabled folder. The
+# background service (splix-airprint-service) watches that folder and keeps one AirPrint bridge
+# running per marker. Nothing is registered with macOS until the first "on", which therefore
+# needs root once; after that an administrator turns printers on and off without a password.
+#
+# "status --plain" is read by the SpliX AirPrint app. Do not change its columns:
+#     QUEUE <tab> on|off|on-queue-missing <tab> yes|no (bridge running) <tab> PORT|- <tab> NAME|-
+# NAME is what iPhones see, e.g. "Samsung ML-2160 AirPrint @ Office Mac".
+set -u
+PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH     # the system's own tools, whatever the caller's PATH
+self_dir="$(cd "$(dirname "$0")" && pwd)"
+self="$self_dir/$(basename "$0")"
+. "$self_dir/splix-airprint-lib.sh"
+
+usage() {
+  cat >&2 <<USAGE
+usage: $(basename "$0") status [--plain]
+       $(basename "$0") on  [QUEUE...]    share SpliX printers with iPhone and iPad (AirPrint)
+       $(basename "$0") off [QUEUE...]    stop sharing them
+With no QUEUE, "on" and "off" apply to every SpliX printer.
+USAGE
+  exit "$EX_USAGE"
+}
+is_root()   { [ "$(id -u)" -eq 0 ]; }
+is_set_up() { [ -d "$ENABLED_DIR" ] && [ -f "$SPLIX_LAUNCHD_DIR/$SPLIX_LABEL.plist" ]; }
+need_root() {
+  cat >&2 <<MSG
+Turning AirPrint on for the first time on this Mac needs administrator rights once,
+to register its background service. Run:
+    sudo $self on
+MSG
+  exit "$EX_NEEDROOT"
+}
+not_admin() {
+  echo "Only an administrator of this Mac can turn AirPrint on or off." >&2
+  exit "$EX_NOTADMIN"
+}
+
+# marker_names: the printers marked "on", whether or not their queue still exists. Marker
+# names are whatever an administrator account put in the folder, so they are treated as data.
+marker_names() {
+  local f name
+  [ -d "$ENABLED_DIR" ] || return 0
+  for f in "$ENABLED_DIR"/*; do
+    [ -e "$f" ] || continue
+    name="${f##*/}"
+    case "$name" in *[[:cntrl:]]*) continue;; esac     # cannot be a queue, cannot be a row
+    printf '%s\n' "$name"
+  done | LC_ALL=C sort
+}
+
+# bridge_port QUEUE: prints the port and succeeds only if that queue's bridge is running now.
+# Run files can be stale after a crash or a power cut, so the process itself is checked.
+bridge_port() {
+  local pid port
+  pid="$(head -c 16 "$RUN_DIR/$1.pid" 2>/dev/null)"
+  case "$pid" in ""|*[!0-9]*) return 1;; esac
+  [ "$(ps -p "$pid" -o comm= 2>/dev/null)" = "$SPLIX_IPPEVEPRINTER" ] || return 1
+  port="$(head -c 8 "$RUN_DIR/$1.port" 2>/dev/null)"
+  case "$port" in ""|*[!0-9]*) port="-";; esac
+  printf '%s\n' "$port"
+}
+
+# rows: the --plain table. SpliX queues first, then markers whose queue is gone.
+rows() {
+  local q state running port
+  splix_queues | while IFS= read -r q; do
+    if [ -e "$ENABLED_DIR/$q" ]; then state=on; else state=off; fi
+    if port="$(bridge_port "$q")"; then running=yes; else running=no; port="-"; fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$q" "$state" "$running" "$port" "$(splix_bridge_name "$q")"
+  done
+  marker_names | while IFS= read -r q; do
+    splix_is_queue "$q" && continue
+    printf '%s\ton-queue-missing\tno\t-\t-\n' "$q"
+  done
+}
+
+cmd_status() {
+  local plain=0
+  case "${1:-}" in "") ;; --plain) plain=1 ;; *) usage ;; esac
+  [ $# -le 1 ] || usage
+  if [ $plain -eq 1 ]; then rows; return 0; fi
+
+  local table q state running port name shown stopped=0
+  table="$(rows)"
+  if [ -z "$table" ]; then
+    echo "No SpliX printers are set up on this Mac."
+  else
+    printf '%-26s %-20s %s\n' "PRINTER" "AIRPRINT" "IPHONE AND IPAD SEE"
+    while IFS="$(printf '\t')" read -r q state running port name; do
+      case "$state:$running" in
+        on:yes)             shown="on" ;;
+        on:no)              shown="on (not running)"; stopped=1 ;;
+        on-queue-missing:*) shown="on (queue missing)" ;;
+        *)                  shown="off" ;;
+      esac
+      [ "$state" = on ] || [ "$state" = off ] || name="-"
+      [ "$state" = off ] && name="$name (when on)"
+      printf '%-26s %-20s %s\n' "$q" "$shown" "$name"
+    done <<TABLE
+$table
+TABLE
+  fi
+  if [ ! -x "$SPLIX_IPPEVEPRINTER" ]; then
+    echo; echo "This macOS has no $SPLIX_IPPEVEPRINTER, which the AirPrint bridge needs."
+  elif ! is_set_up; then
+    echo; echo "AirPrint has not been turned on on this Mac. To share every SpliX printer:"
+    echo "    sudo $self on"
+  elif [ $stopped -eq 1 ]; then
+    echo; echo "A printer that is on but not running may still be starting (give it a few seconds),"
+    echo "or the BORED JAR SL item was switched off in System Settings > General > Login Items & Extensions."
+  fi
+  return 0
+}
+
+# register: root only. Creates the state folders with their owners and registers the service
+# with launchd. Safe to repeat; the installer calls it on upgrade to carry AirPrint across.
+cmd_register() {
+  is_root || need_root
+  local plist="$self_dir/$SPLIX_LABEL.plist" target="$SPLIX_LAUNCHD_DIR/$SPLIX_LABEL.plist" try
+  [ -f "$plist" ] || { echo "missing $plist; reinstall SpliX for macOS" >&2; exit "$EX_USAGE"; }
+  if ! splix_prepare_state root:wheel root:admin _lp:_lp; then
+    echo "could not prepare $SPLIX_AIRPRINT_STATE" >&2; exit "$EX_USAGE"
+  fi
+  install -o root -g wheel -m 644 "$plist" "$target"
+  "$SPLIX_LAUNCHCTL" bootout "system/$SPLIX_LABEL" 2>/dev/null || true
+  for try in 1 2 3 4 5; do                                         # bootout finishes asynchronously
+    "$SPLIX_LAUNCHCTL" bootstrap system "$target" 2>/dev/null && return 0
+    sleep 1
+  done
+  echo "could not register $SPLIX_LABEL with launchd" >&2
+  exit "$EX_USAGE"
+}
+
+# turn_on QUEUE: put the marker in place. The folder is writable by every administrator and
+# this may be running as root, so it never writes through what it finds at the marker's path:
+# a plain file is left as it is, anything else is removed and the file created afresh.
+turn_on() {
+  local path="$ENABLED_DIR/$1"
+  if [ -f "$path" ] && [ ! -L "$path" ]; then return 0; fi
+  rm -rf -- "$path" 2>/dev/null
+  ( set -C; : > "$path" ) 2>/dev/null          # noclobber: creates, and fails if something is there
+  [ -f "$path" ] && [ ! -L "$path" ]
+}
+
+cmd_on() {
+  local q
+  if [ ! -x "$SPLIX_IPPEVEPRINTER" ]; then
+    echo "This macOS has no $SPLIX_IPPEVEPRINTER (ippeveprinter), which the AirPrint bridge needs." >&2
+    exit "$EX_NOIPPEVE"
+  fi
+  # Decide the whole list before changing anything: one bad name fails the call.
+  local wanted=""
+  if [ $# -eq 0 ]; then
+    wanted="$(splix_queues)"
+    [ -n "$wanted" ] || { echo "No SpliX printers are set up on this Mac; add one first." >&2; exit "$EX_NOQUEUE"; }
+  else
+    for q in "$@"; do
+      splix_is_queue "$q" || { echo "$q is not a printer that uses the SpliX driver." >&2; exit "$EX_NOQUEUE"; }
+      wanted="$wanted$q
+"
+    done
+  fi
+  if ! is_set_up; then
+    is_root || need_root
+    cmd_register
+  fi
+  [ -w "$ENABLED_DIR" ] || not_admin
+  while IFS= read -r q; do
+    [ -n "$q" ] || continue
+    if ! turn_on "$q"; then
+      echo "$q: could not turn AirPrint on (cannot write in $ENABLED_DIR)." >&2
+      exit "$EX_NOTADMIN"
+    fi
+    echo "$q: AirPrint on. iPhone and iPad will see \"$(splix_bridge_name "$q")\" while this Mac is awake."
+  done <<WANTED
+$wanted
+WANTED
+}
+
+cmd_off() {
+  local q f found=0
+  if [ ! -d "$ENABLED_DIR" ]; then echo "AirPrint is already off."; return 0; fi
+  if [ $# -eq 0 ]; then
+    # Everything, including markers whose queue is gone and stray files: an entry left behind
+    # would keep the service alive for nothing.
+    for f in "$ENABLED_DIR"/* "$ENABLED_DIR"/.[!.]* "$ENABLED_DIR"/..?*; do
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      found=1; break
+    done
+    if [ $found -eq 0 ]; then echo "AirPrint is already off."; return 0; fi
+    [ -w "$ENABLED_DIR" ] || not_admin
+    for f in "$ENABLED_DIR"/* "$ENABLED_DIR"/.[!.]* "$ENABLED_DIR"/..?*; do
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      rm -rf -- "$f"
+    done
+    echo "AirPrint off for every printer."
+    return 0
+  fi
+  for q in "$@"; do                    # a queue, or a marker whose queue is gone
+    case "$q" in ""|*/*|.*|-*) echo "$q is not a printer that uses the SpliX driver." >&2; exit "$EX_NOQUEUE";; esac
+    splix_is_queue "$q" || [ -e "$ENABLED_DIR/$q" ] || { echo "$q is not a printer that uses the SpliX driver." >&2; exit "$EX_NOQUEUE"; }
+  done
+  [ -w "$ENABLED_DIR" ] || not_admin
+  for q in "$@"; do
+    rm -rf -- "$ENABLED_DIR/$q"
+    echo "$q: AirPrint off."
+  done
+  # With no printer left on, stray files (a Finder .DS_Store) go too: launchd keeps the
+  # service alive for as long as the folder holds anything at all.
+  for f in "$ENABLED_DIR"/*; do
+    if [ -e "$f" ] || [ -L "$f" ]; then return 0; fi
+  done
+  for f in "$ENABLED_DIR"/.[!.]* "$ENABLED_DIR"/..?*; do
+    if [ -e "$f" ] || [ -L "$f" ]; then rm -rf -- "$f"; fi
+  done
+}
+
+[ $# -ge 1 ] || usage
+sub="$1"; shift
+case "$sub" in
+  status)   cmd_status "$@" ;;
+  on)       cmd_on "$@" ;;
+  off)      cmd_off "$@" ;;
+  register) cmd_register ;;
+  *)        usage ;;
+esac

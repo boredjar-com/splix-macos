@@ -86,10 +86,25 @@ lpadmin -p Samsung_ML-2160 -E -v socket://AirPort-Express.local:9100 \
   -P /Library/Printers/PPDs/Contents/Resources/SpliX-ml2160.ppd.gz -o PageSize=A4   # manual
 ```
 
+## Print from iPhone and iPad (AirPrint)
+
+iPhones and iPads cannot install drivers, but a Mac that prints through SpliX can share its
+printer with them over AirPrint. It is off by default and costs nothing until you turn it on.
+While that Mac is on and awake, the printer then appears in the iPhone's print dialog:
+
+```bash
+sudo /Library/Printers/SpliX/splix-airprint on       # the first time asks for your password once
+/Library/Printers/SpliX/splix-airprint status
+/Library/Printers/SpliX/splix-airprint off
+```
+
+Anyone on the same network can print to a shared printer. How it works, its limits and what
+was tested: [docs/AIRPRINT.md](docs/AIRPRINT.md).
+
 ## Uninstall
 
 Everything the installer added is removed with one of these (print queues, filter, PPDs,
-installer receipt):
+AirPrint bridge, installer receipt):
 
 ```bash
 sudo /Library/Printers/SpliX/splix-uninstall.sh     # installed by the .pkg
@@ -104,6 +119,7 @@ Requirements: Xcode or the Command Line Tools. Nothing else.
 ```bash
 ./macos/build.sh                 # build/rastertoqpdl (universal) + build/ppds/*.ppd.gz, validates PPDs
 ./tests/smoke.sh                 # offline: PDF → CUPS raster → QPDL for all 82 PPDs, no printer needed
+./tests/airprint.sh              # AirPrint bridge, in a sandbox: no printer, no root, nothing advertised
 sudo ./macos/install.sh          # installs filter + PPDs system-wide and restarts cupsd
 sudo ./macos/install.sh --add-printer Samsung_ML-2160 socket://AirPort-Express.local:9100 ml2160
 ./macos/make-pkg.sh 2.0.1-macos2 # build/SpliX-macOS-2.0.1-macos2.pkg (double-click installer)
@@ -119,15 +135,21 @@ Install locations: `/Library/Printers/SpliX/rastertoqpdl` and
 |------|---------|
 | `third_party/splix-2.0.1/` | SpliX 2.0.1 sources and PPDs, **unmodified** (GPL-2.0) |
 | `third_party/jbigkit-2.1/libjbig/` | JBIG-KIT 2.1, `libjbig85` only, **unmodified** (GPL-2.0-or-later) |
-| `macos/Makefile` | universal build of `rastertoqpdl`, ad-hoc code-signed |
+| `macos/Makefile` | universal build of `rastertoqpdl` and the AirPrint launcher, ad-hoc code-signed |
 | `macos/gen-ppds.sh` | PPD rewrite for macOS: absolute filter path, `(SpliX)` NickName, `1284DeviceID` for Samsung models |
 | `macos/splix-autosetup.sh` | detects Samsung printers (USB / Bonjour), creates queues with the right PPD, repairs vendor-driver queues; run by the installer |
 | `macos/make-pkg.sh` · `macos/pkg/` | double-click installer: component pkg + welcome / license / conclusion panes |
 | `macos/sign-notarize.sh` | Developer ID signing + notarization + stapling of the `.pkg` |
 | `macos/install.sh` · `uninstall.sh` | script-based install and removal for developers |
+| `macos/airprint/splix-airprint` | the AirPrint command: `status`, `on`, `off` |
+| `macos/airprint/splix-airprint-service` · `….plist` | background service (LaunchDaemon, runs as `_lp`) that keeps one bridge per shared printer |
+| `macos/airprint/launcher.c` | the signed program launchd starts; it runs the service, so macOS can show whose background item it is |
+| `macos/airprint/splix-airprint-job` | run for each job from an iPhone: forwards it to the print queue |
+| `macos/airprint/splix-airprint-lib.sh` | settings and helpers shared by the three scripts above |
 | `tests/smoke.sh` | end-to-end offline test across every PPD |
+| `tests/airprint.sh` · `tests/airprint/` | AirPrint bridge tests |
 | `scripts/gen-supported-list.sh` | regenerates `docs/SUPPORTED-PRINTERS.md` |
-| `docs/` | root-cause analysis, supply-level investigation, troubleshooting, verification log |
+| `docs/` | root-cause analysis, supply-level investigation, AirPrint, troubleshooting, verification log |
 
 ## Supply levels (toner)
 
@@ -151,8 +173,9 @@ cupsctl --no-debug-logging
 ## Known limitations
 
 * **PPD drivers are deprecated by Apple.** `lpadmin` on macOS 27 warns that printer drivers
-  "will stop working in a future version of CUPS". They work today. If Apple removes the PPD
-  path, the plan is an IPP Everywhere / AirPrint bridge daemon that reuses this exact filter.
+  "will stop working in a future version of CUPS". They work today. The AirPrint bridge
+  (see above) already puts an IPP front end before this exact filter, but it still prints
+  through the PPD-based queue, so it does not remove that dependency.
 * Colour CLP/CLX models: SpliX's colour profiles were applied by `pstoqpdl` through Ghostscript
   on Linux; on macOS the raster path skips them. Printing works, colours are uncorrected.
 * No toner level / status reporting (see above).
