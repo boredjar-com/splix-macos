@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.1-macos5 — 2026-12-05
 
 * **Print from iPhone and iPad.** A Mac that prints through SpliX can now share its printer
   over AirPrint: `sudo /Library/Printers/SpliX/splix-airprint on` (`off`, `status`). Off by
