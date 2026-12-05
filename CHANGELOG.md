@@ -2,6 +2,11 @@
 
 ## 3.0.0 — unreleased
 
+* **Homebrew upgrades keep your print queues.** They are saved before the old version is
+  removed and restored by the installer, even when the printer is off. This protects upgrades
+  from 3.0.0 on.
+* **No second queue for the same printer.** The installer no longer adds a queue for a printer
+  that already has one under another name.
 * **Fixed manual two-sided jobs of 31 pages or more**, which hung the filter: the job never
   finished, present in every earlier release. SpliX keeps 30 pages in memory and swaps the
   rest to disk; in a manual two-sided job it then lost track of a page on disk and waited for

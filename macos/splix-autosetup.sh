@@ -5,8 +5,11 @@
 # still point at the Intel-only vendor driver. Safe to run again at any time:
 #     sudo /Library/Printers/SpliX/splix-autosetup.sh [--dry-run]
 set -uo pipefail
-PPD_DIR=/Library/Printers/PPDs/Contents/Resources
-LOG=/Library/Printers/SpliX/autosetup.log
+# Paths and tools can be overridden (the tests do); the defaults are the real ones.
+PPD_DIR="${SPLIX_PPD_DIR:-/Library/Printers/PPDs/Contents/Resources}"
+LOG="${SPLIX_AUTOSETUP_LOG:-/Library/Printers/SpliX/autosetup.log}"
+SPLIX_LPINFO="${SPLIX_LPINFO:-/usr/sbin/lpinfo}"
+. "$(dirname "$0")/splix-queues.sh" || { echo "cannot load splix-queues.sh"; exit 1; }
 DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
 say() { echo "$*"; [ $DRY -eq 1 ] || echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
 
@@ -32,12 +35,29 @@ ppd_for_model() {
 # the page size the user had (lpadmin -P resets PPD defaults).
 refresh_queue() {
   local q="$1" ppd="$2" size
-  size="$(sed -n 's/^\*DefaultPageSize:[[:space:]]*//p' "/etc/cups/ppd/$q.ppd" | head -1)"
+  size="$(sed -n 's/^\*DefaultPageSize:[[:space:]]*//p' "$SPLIX_CUPS_PPD_DIR/$q.ppd" | head -1)"
   say "queue $q already uses SpliX; refreshing its PPD (PageSize=${size:-$pagesize})"
-  [ $DRY -eq 1 ] || lpadmin -p "$q" -P "$ppd" -o "PageSize=${size:-$pagesize}"
+  [ $DRY -eq 1 ] || "$SPLIX_LPADMIN" -p "$q" -P "$ppd" -o "PageSize=${size:-$pagesize}"
 }
 
 found=0; added=0; repaired=0
+# Queues saved before an upgrade come back first, whether or not the printer is on.
+if [ $DRY -eq 1 ]; then
+  ls "$SPLIX_QUEUES_DIR"/*.conf >/dev/null 2>&1 && say "dry run: saved queues in $SPLIX_QUEUES_DIR would be restored"
+else
+  sq_restore_all "$SPLIX_QUEUES_DIR"
+fi
+
+# Then queues created earlier by macOS auto-setup with the vendor PPD (any name) get repaired too.
+for p in "$SPLIX_CUPS_PPD_DIR"/*.ppd; do
+  [ -f "$p" ] || continue
+  grep -q 'Printers/Samsung/UPD/Filters/rastertosec' "$p" || continue
+  q="$(basename "$p" .ppd)"
+  mdl="$(sed -n 's/^\*ModelName:[[:space:]]*"Samsung \(.*\)"/\1/p' "$p" | head -1)"
+  ppd="$(ppd_for_model "$mdl")" || { say "queue $q: vendor driver, no SpliX PPD for '$mdl'"; continue; }
+  say "queue $q uses the vendor driver; switching it to $(basename "$ppd")"
+  [ $DRY -eq 1 ] || "$SPLIX_LPADMIN" -p "$q" -P "$ppd" -o PageSize=$pagesize && repaired=$((repaired+1))
+done
 # lpinfo output is localized; only the "key = value" lines are parsed.
 while IFS= read -r line; do
   case "$line" in
@@ -50,34 +70,28 @@ while IFS= read -r line; do
       found=$((found+1))
       ppd="$(ppd_for_model "$mdl")" || { say "no SpliX PPD for Samsung '$mdl' ($uri)"; continue; }
       name="Samsung_$(printf '%s' "${mdl% Series}" | tr -c 'A-Za-z0-9_.-' '_')"
-      if [ -f "/etc/cups/ppd/$name.ppd" ]; then
-        if grep -q 'Printers/SpliX/rastertoqpdl' "/etc/cups/ppd/$name.ppd"; then
+      if [ -f "$SPLIX_CUPS_PPD_DIR/$name.ppd" ]; then
+        if grep -q 'Printers/SpliX/rastertoqpdl' "$SPLIX_CUPS_PPD_DIR/$name.ppd"; then
           refresh_queue "$name" "$ppd"
         else
           say "queue $name uses the vendor driver; switching it to $(basename "$ppd")"
-          [ $DRY -eq 1 ] || lpadmin -p "$name" -P "$ppd" -o PageSize=$pagesize && repaired=$((repaired+1))
+          [ $DRY -eq 1 ] || "$SPLIX_LPADMIN" -p "$name" -P "$ppd" -o PageSize=$pagesize && repaired=$((repaired+1))
         fi
+        continue
+      fi
+      if owner="$(sq_uri_owner "$uri")"; then
+        say "printer at $uri already has queue $owner"
         continue
       fi
       say "adding queue $name -> $uri with $(basename "$ppd") ($pagesize)"
       if [ $DRY -eq 0 ]; then
-        lpadmin -p "$name" -E -v "$uri" -P "$ppd" -o PageSize=$pagesize \
+        "$SPLIX_LPADMIN" -p "$name" -E -v "$uri" -P "$ppd" -o PageSize=$pagesize \
                 -o printer-is-shared=false -o printer-error-policy=retry-job && added=$((added+1))
-        [ -z "$(LC_ALL=C lpstat -d 2>/dev/null | grep -v 'no system default')" ] && lpadmin -d "$name"
+        [ -z "$(LC_ALL=C lpstat -d 2>/dev/null | grep -v 'no system default')" ] && "$SPLIX_LPADMIN" -d "$name"
       fi
       ;;
   esac
-done < <(LC_ALL=C lpinfo -l -v --timeout 8 2>/dev/null)
+done < <(LC_ALL=C "$SPLIX_LPINFO" -l -v --timeout 8 2>/dev/null)
 
-# Queues created earlier by macOS auto-setup with the vendor PPD (any name) get repaired too.
-for p in /etc/cups/ppd/*.ppd; do
-  [ -f "$p" ] || continue
-  grep -q 'Printers/Samsung/UPD/Filters/rastertosec' "$p" || continue
-  q="$(basename "$p" .ppd)"
-  mdl="$(sed -n 's/^\*ModelName:[[:space:]]*"Samsung \(.*\)"/\1/p' "$p" | head -1)"
-  ppd="$(ppd_for_model "$mdl")" || { say "queue $q: vendor driver, no SpliX PPD for '$mdl'"; continue; }
-  say "queue $q uses the vendor driver; switching it to $(basename "$ppd")"
-  [ $DRY -eq 1 ] || lpadmin -p "$q" -P "$ppd" -o PageSize=$pagesize && repaired=$((repaired+1))
-done
 say "done: $found Samsung printer(s) detected, $added queue(s) added, $repaired repaired"
 exit 0

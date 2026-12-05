@@ -5,27 +5,7 @@
 line_of() { grep -n -F -- "$2" "$1" | head -1 | cut -d: -f1; }
 before() { [ -n "$1" ] && [ -n "$2" ] && [ "$1" -lt "$2" ]; }
 
-# Stand-in for ipptool: answers from $SANDBOX/ipp/<queue> (attribute lines in ipptool's -v
-# format) and $SANDBOX/ipp-default (the default printer's name). Last two arguments: URI, file.
-mkdir -p "$SANDBOX/ipp"
-cat > "$SANDBOX/stubs/ipptool" <<STUB
-#!/bin/sh
-for a in "\$@"; do prev="\$uri"; uri="\$a"; done
-uri="\$prev"
-printf '    some noise line\n'
-case "\$uri" in
-  */printers/*)
-    f="$SANDBOX/ipp/\${uri##*/}"
-    [ -f "\$f" ] || exit 1
-    cat "\$f";;
-  *)
-    [ -f "$SANDBOX/ipp-default" ] || { echo "status-code = client-error-not-found (No default printer.)"; exit 0; }
-    printf '        printer-name (nameWithoutLanguage) = %s\n' "\$(cat "$SANDBOX/ipp-default")";;
-esac
-STUB
-chmod +x "$SANDBOX/stubs/ipptool"
-export SPLIX_IPPTOOL="$SANDBOX/stubs/ipptool"
-export SPLIX_QUEUES_DIR="$SANDBOX/queues"
+. "$(dirname "$0")/ipp-stub.sh"
 
 [ -f "$TOP/macos/splix-queues.sh" ] || { fail "macos/splix-queues.sh exists"; finish; }
 . "$TOP/macos/splix-queues.sh"

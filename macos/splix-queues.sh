@@ -95,3 +95,79 @@ $(sq_list)
 EOQ
   return 0
 }
+
+# sq_uri_owner URI   prints the name of a SpliX queue whose device-uri is URI; exit 1 if none
+sq_uri_owner() {
+  local q
+  [ -n "$1" ] || return 1
+  while IFS= read -r q; do
+    [ -n "$q" ] || continue
+    if [ "$(sq_attr "$q" device-uri)" = "$1" ]; then printf '%s\n' "$q"; return 0; fi
+  done <<EOQ
+$(sq_list)
+EOQ
+  return 1
+}
+
+# sq_restore_all DIR   recreates the queues saved in DIR (see sq_save_all). Reports one line per
+# record through the caller's say function. A record is consumed when its queue is restored or
+# is not needed; it is kept when lpadmin fails, so the next install tries again.
+# Needed only if no queue has that name (PPD or live device-uri) and the saved printer has no
+# SpliX queue among those that existed when this started.
+sq_restore_all() {
+  local dir="$1" conf q ppd line uri info location shared policy def start q2 owner
+  [ -d "$dir" ] || return 0
+  start=""
+  while IFS= read -r q2; do
+    [ -n "$q2" ] || continue
+    start="$start$(sq_attr "$q2" device-uri) $q2
+"
+  done <<EOQ
+$(sq_list)
+EOQ
+  for conf in "$dir"/*.conf; do
+    [ -f "$conf" ] || continue
+    q="$(basename "$conf" .conf)"
+    sq_valid_name "$q" || continue
+    ppd="$dir/$q.ppd"
+    [ -f "$ppd" ] || continue
+    uri=""; info=""; location=""; shared=""; policy=""; def=""
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        uri=*) uri="${line#uri=}";;
+        info=*) info="${line#info=}";;
+        location=*) location="${line#location=}";;
+        shared=*) shared="${line#shared=}";;
+        error_policy=*) policy="${line#error_policy=}";;
+        server_default=*) def="${line#server_default=}";;
+      esac
+    done < "$conf"
+    if [ -z "$uri" ]; then say "saved queue $q not restored: its record has no printer address"; continue; fi
+    if [ -f "$SPLIX_CUPS_PPD_DIR/$q.ppd" ] || [ -n "$(sq_attr "$q" device-uri)" ]; then
+      say "saved queue $q not restored: a queue with that name exists"
+      rm -f "$conf" "$ppd"; continue
+    fi
+    owner=""
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      if [ "${line% *}" = "$uri" ]; then owner="${line##* }"; break; fi
+    done <<EOS
+$start
+EOS
+    if [ -n "$owner" ]; then
+      say "saved queue $q not restored: that printer already has queue $owner"
+      rm -f "$conf" "$ppd"; continue
+    fi
+    [ "$shared" = true ] || shared=false
+    [ -n "$policy" ] || policy=retry-job
+    if "$SPLIX_LPADMIN" -p "$q" -E -v "$uri" -P "$ppd" -D "$info" -L "$location" \
+         -o "printer-is-shared=$shared" -o "printer-error-policy=$policy" >/dev/null 2>&1; then
+      [ "$def" != yes ] || "$SPLIX_LPADMIN" -d "$q" >/dev/null 2>&1
+      say "restored queue $q -> $uri"
+      rm -f "$conf" "$ppd"
+    else
+      say "restoring queue $q failed; its saved settings are kept"
+    fi
+  done
+  return 0
+}
