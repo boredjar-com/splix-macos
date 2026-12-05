@@ -9,13 +9,15 @@
   removed and restored by the installer, even when the printer is off. This protects upgrades
   from 3.0.0 on.
 * **No second queue for the same printer.** The installer no longer adds a queue for a printer
-  that already has one under another name.
+  when a SpliX queue with the same printer address already exists under another name.
 * **Fixed manual two-sided jobs of 31 pages or more**, which hung the filter: the job never
   finished, present in every earlier release. SpliX keeps 30 pages in memory and swaps the
   rest to disk; in a manual two-sided job it then lost track of a page on disk and waited for
   it forever. Upstream SpliX has the same limit (`CACHESIZE=30`). The fix is in
-  `macos/patches/cache.cpp.patch`; the output of every job that printed before is unchanged.
-  New test: `./tests/duplex.sh`.
+  `macos/patches/cache.cpp.patch`. In an offline comparison with 2.0.1-macos5 the filter's
+  output is byte-identical for jobs that printed before (a test page through all 82 PPDs; the
+  ML-2160 one-sided at 1, 5 and 40 pages and manual two-sided at 5, 29 and 30 pages; see
+  `docs/TESTING.md`). New test: `./tests/duplex.sh`.
 
 ## 2.0.1-macos5 — 2026-12-05
 

@@ -116,14 +116,20 @@ was tested: [docs/AIRPRINT.md](docs/AIRPRINT.md).
 
 ## Uninstall
 
-Everything the installer added is removed with one of these (print queues, filter, PPDs,
-AirPrint bridge, installer receipt):
+To remove everything the installer added (print queues, filter, PPDs, AirPrint bridge and its
+settings, installer receipt):
 
 ```bash
 sudo /Library/Printers/SpliX/splix-uninstall.sh     # installed by the .pkg
-brew uninstall --cask splix-macos                   # if you installed through Homebrew
+brew uninstall --zap --cask splix-macos             # if you installed through Homebrew
 sudo ./macos/uninstall.sh                           # from a checkout of this repository
 ```
+
+With 3.0.0 or later installed, a plain `brew uninstall --cask splix-macos` (which `brew upgrade`
+also runs first) saves each SpliX print queue before it removes the driver and the queues, and
+keeps the saved queues and the AirPrint settings in `/Library/Application Support/SpliX`: the
+next install brings them back. A saved queue keeps its printer address, description, location,
+sharing, error policy and whether it was the default; it comes back enabled.
 
 ## Build from source
 
@@ -132,8 +138,10 @@ Requirements: Xcode or the Command Line Tools. Nothing else.
 ```bash
 ./macos/build.sh                 # build/rastertoqpdl (universal) + build/ppds/*.ppd.gz, validates PPDs
 ./tests/smoke.sh                 # offline: PDF → CUPS raster → QPDL for all 82 PPDs, no printer needed
+./tests/duplex.sh                # manual two-sided jobs of 30 to 50 pages finish, in the right order
 ./tests/airprint.sh              # AirPrint bridge, in a sandbox: no printer, no root, nothing advertised
 ./tests/cache-race.sh            # the thread race fixed in SpliX's page cache, with AddressSanitizer
+./tests/queues.sh                # saving and restoring print queues, against stand-ins for CUPS
 sudo ./macos/install.sh          # installs filter + PPDs system-wide and restarts cupsd
 sudo ./macos/install.sh --add-printer Samsung_ML-2160 socket://AirPort-Express.local:9100 ml2160
 ./macos/make-pkg.sh 3.0.0        # build/SpliX-macOS-3.0.0.pkg (double-click installer)
@@ -152,7 +160,8 @@ Install locations: `/Library/Printers/SpliX/rastertoqpdl` and
 | `macos/Makefile` | universal build of `rastertoqpdl` and the AirPrint launcher, ad-hoc code-signed |
 | `macos/patches/` | fixes to SpliX, applied at build time to copies of its sources |
 | `macos/gen-ppds.sh` | PPD rewrite for macOS: absolute filter path, `(SpliX)` NickName, `1284DeviceID` for Samsung models |
-| `macos/splix-autosetup.sh` | detects Samsung printers (USB / Bonjour), creates queues with the right PPD, repairs vendor-driver queues; run by the installer |
+| `macos/splix-autosetup.sh` | detects Samsung printers (USB / Bonjour), creates queues with the right PPD, repairs vendor-driver queues, restores saved queues; run by the installer |
+| `macos/splix-queues.sh` | saves the SpliX print queues before an uninstall with `--keep-settings` (Homebrew) and restores them at the next install |
 | `macos/make-pkg.sh` · `macos/pkg/` | double-click installer: component pkg + welcome / license / conclusion panes |
 | `macos/sign-notarize.sh` | Developer ID signing + notarization + stapling of the `.pkg` |
 | `macos/install.sh` · `uninstall.sh` | script-based install and removal for developers |
@@ -162,8 +171,10 @@ Install locations: `/Library/Printers/SpliX/rastertoqpdl` and
 | `macos/airprint/splix-airprint-job` | run for each job from an iPhone: forwards it to the print queue |
 | `macos/airprint/splix-airprint-lib.sh` | settings and helpers shared by the three scripts above |
 | `tests/smoke.sh` | end-to-end offline test across every PPD |
+| `tests/duplex.sh` | manual two-sided jobs of 30 to 50 pages (`macos/patches/cache.cpp.patch`) |
 | `tests/airprint.sh` · `tests/airprint/` | AirPrint bridge tests |
 | `tests/cache-race.sh` · `tests/cache-race/` | regression test for the page cache race (`macos/patches/cache.cpp.patch`) |
+| `tests/queues.sh` · `tests/queues/` | print queue save and restore tests, against stand-ins for CUPS |
 | `scripts/gen-supported-list.sh` | regenerates `docs/SUPPORTED-PRINTERS.md` |
 | `docs/` | root-cause analysis, supply-level investigation, AirPrint, troubleshooting, verification log |
 
