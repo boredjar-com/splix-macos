@@ -4,7 +4,8 @@
 # AirPrint bridge (service, settings, certificate) and the installer receipt. Works both from the repo and as the installed copy:
 #     sudo /Library/Printers/SpliX/splix-uninstall.sh
 # With --keep-settings it first saves every SpliX print queue (and leaves the settings folder
-# alone), so that a later install can bring the queues back; Homebrew's upgrade uses it.
+# alone), so that a later install can bring the queues back; Homebrew's upgrade uses it. A queue
+# whose name cannot be saved is then left in place rather than removed.
 set -uo pipefail
 usage() { echo "usage: sudo splix-uninstall.sh [--keep-settings]" >&2; }
 main() {
@@ -25,6 +26,11 @@ main() {
     [ -f "$ppd" ] || continue
     if grep -qs 'Printers/SpliX/rastertoqpdl' "$ppd"; then
       q="$(basename "$ppd" .ppd)"
+      # sq_save_all saves only queues whose name is safe as a file name; keep the others.
+      if [ "$keep" -eq 1 ] && ! sq_valid_name "$q"; then
+        echo "kept print queue $q: its name cannot be saved; it works again after the reinstall"
+        continue
+      fi
       lpadmin -x "$q" && echo "removed print queue $q"
     fi
   done

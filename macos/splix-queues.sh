@@ -10,6 +10,10 @@
 : "${SPLIX_IPPTOOL:=/usr/bin/ipptool}"
 : "${SPLIX_LPADMIN:=/usr/sbin/lpadmin}"
 : "${SPLIX_LPOPTIONS:=/usr/bin/lpoptions}"
+# cupsd's domain socket. launchd starts cupsd when something connects to it; TCP port 631 is
+# open only while cupsd runs, and cupsd exits after a while idle, so a request to localhost
+# would often find nothing listening.
+SQ_CUPS_URI='ipp://%2Fprivate%2Fvar%2Frun%2Fcupsd'
 
 # sq_valid_name NAME   a queue name that is safe to use in a path
 sq_valid_name() { printf '%s' "$1" | LC_ALL=C grep -qE '^[A-Za-z0-9_.-]+$' && [ "${1#.}" = "$1" ]; }
@@ -45,14 +49,17 @@ IPPTEST
   return $rc
 }
 
-# _sq_pick ATTR   reads ipptool output on stdin, prints the first value of ATTR
-_sq_pick() { sed -n -E "s/^ +$1 \\([^)]*\\) = //p" | head -1 | tr -d '\r\n'; }
+# _sq_pick ATTR   reads ipptool output on stdin, prints the first value of ATTR. ipptool -v puts
+# a backslash before every \, " and [ in a value (and before nothing else), so each \X becomes X.
+_sq_pick() {
+  LC_ALL=C sed -n -E "s/^ +$1 \\([^)]*\\) = //p" | head -1 | LC_ALL=C sed 's/\\\(.\)/\1/g' | tr -d '\r\n'
+}
 
 # sq_attr QUEUE ATTR   value of one printer attribute of a live queue; empty if absent
 sq_attr() {
   local out
   sq_valid_name "$1" || return 0
-  out="$(_sq_ipptool "ipp://localhost/printers/$1" Get-Printer-Attributes 2>/dev/null)"
+  out="$(_sq_ipptool "$SQ_CUPS_URI/printers/$1" Get-Printer-Attributes 2>/dev/null)"
   printf '%s\n' "$out" | _sq_pick "$2"; echo
   return 0
 }
@@ -60,12 +67,16 @@ sq_attr() {
 # sq_is_server_default QUEUE   exit 0 when CUPS's default printer is QUEUE
 sq_is_server_default() {
   local d
-  d="$(_sq_ipptool "ipp://localhost/" CUPS-Get-Default "ATTR keyword requested-attributes printer-name" 2>/dev/null |
-       sed -n -E 's/^ +printer-name \([^)]*\) = //p' | head -1 | tr -d '\r\n')"
+  d="$(_sq_ipptool "$SQ_CUPS_URI/" CUPS-Get-Default "ATTR keyword requested-attributes printer-name" 2>/dev/null |
+       _sq_pick printer-name)"
   [ -n "$d" ] && [ "$d" = "$1" ]
 }
 
-# sq_save_all DIR   per SpliX queue: DIR/<q>.ppd (byte copy) and DIR/<q>.conf
+# sq_save_all DIR   per SpliX queue: DIR/<q>.ppd (byte copy, mode 644) and DIR/<q>.conf (mode
+# 600, private by default). The record holds what CUPS reports: device-uri (CUPS may leave out
+# a user name and password in it), printer-info, printer-location, printer-is-shared,
+# printer-error-policy and whether it is the default. Nothing else is kept: no
+# auth-info-required, no paused or rejecting state (a restored queue is enabled and accepting).
 # Fails (and keeps any earlier saved files of that queue) if a queue's live attributes cannot be
 # read or it has no device-uri: a record without a uri is useless, so the caller must not go on.
 sq_save_all() {
@@ -73,22 +84,24 @@ sq_save_all() {
   mkdir -p "$dir" && chmod 755 "$dir" || return 1
   while IFS= read -r q; do
     [ -n "$q" ] || continue
-    out="$(_sq_ipptool "ipp://localhost/printers/$q" Get-Printer-Attributes 2>/dev/null)" || return 1
+    out="$(_sq_ipptool "$SQ_CUPS_URI/printers/$q" Get-Printer-Attributes 2>/dev/null)" || return 1
     uri="$(printf '%s\n' "$out" | _sq_pick device-uri)"
     [ -n "$uri" ] || return 1
     shared="$(printf '%s\n' "$out" | _sq_pick printer-is-shared)"; [ "$shared" = true ] || shared=false
     if sq_is_server_default "$q"; then def=yes; else def=no; fi
     tmp="$dir/.$q.$$"
-    cp "$SPLIX_CUPS_PPD_DIR/$q.ppd" "$tmp.ppd" || { rm -f "$tmp.ppd"; return 1; }
-    {
-      printf 'uri=%s\n' "$uri"
-      printf 'info=%s\n' "$(printf '%s\n' "$out" | _sq_pick printer-info)"
-      printf 'location=%s\n' "$(printf '%s\n' "$out" | _sq_pick printer-location)"
-      printf 'shared=%s\n' "$shared"
-      printf 'error_policy=%s\n' "$(printf '%s\n' "$out" | _sq_pick printer-error-policy)"
-      printf 'server_default=%s\n' "$def"
-    } > "$tmp.conf" || { rm -f "$tmp.ppd" "$tmp.conf"; return 1; }
-    chmod 600 "$tmp.conf"
+    cp "$SPLIX_CUPS_PPD_DIR/$q.ppd" "$tmp.ppd" && chmod 644 "$tmp.ppd" || { rm -f "$tmp.ppd"; return 1; }
+    # umask 077 in a subshell: the .conf is created mode 600, never readable by others.
+    ( umask 077; rm -f "$tmp.conf"
+      {
+        printf 'uri=%s\n' "$uri"
+        printf 'info=%s\n' "$(printf '%s\n' "$out" | _sq_pick printer-info)"
+        printf 'location=%s\n' "$(printf '%s\n' "$out" | _sq_pick printer-location)"
+        printf 'shared=%s\n' "$shared"
+        printf 'error_policy=%s\n' "$(printf '%s\n' "$out" | _sq_pick printer-error-policy)"
+        printf 'server_default=%s\n' "$def"
+      } > "$tmp.conf"
+    ) || { rm -f "$tmp.ppd" "$tmp.conf"; return 1; }
     mv -f "$tmp.ppd" "$dir/$q.ppd" && mv -f "$tmp.conf" "$dir/$q.conf" || return 1
   done <<EOQ
 $(sq_list)
@@ -159,7 +172,8 @@ EOS
       rm -f "$conf" "$ppd"; continue
     fi
     [ "$shared" = true ] || shared=false
-    [ -n "$policy" ] || policy=retry-job
+    # lpadmin splits an -o value on whitespace, so only CUPS's four policies are passed on.
+    case "$policy" in abort-job|retry-job|retry-current-job|stop-printer) ;; *) policy=retry-job;; esac
     if "$SPLIX_LPADMIN" -p "$q" -E -v "$uri" -P "$ppd" -D "$info" -L "$location" \
          -o "printer-is-shared=$shared" -o "printer-error-policy=$policy" >/dev/null 2>&1; then
       [ "$def" != yes ] || "$SPLIX_LPADMIN" -d "$q" >/dev/null 2>&1

@@ -107,4 +107,38 @@ assert_eq "hostile: only Evil restored" "p:Evil" "$(grep '^p:' "$SANDBOX/lpadmin
 assert_contains "hostile: text kept as-is" "$(args_of Evil)" '$(touch "$SANDBOX/pwned")'
 assert_status "hostile: nothing executed" 1 test -e "$SANDBOX/pwned"
 assert_status "invalid name record left alone" 0 test -f "$DIR/bad name.conf"
+
+# 7. values ipptool escapes (\ " [) and an IPv6 address: save, restore, save again, unchanged
+reset
+F_URI='socket://[fe80::1%25en0]:9100'
+F_INFO='Lab'"'"'s "big" printer \ [A4], x'
+F_LOC='C:\Shared\ [2] "x"'
+add_queue Fancy ml2160
+printf '        device-uri (uri) = %s\n        printer-info (textWithoutLanguage) = %s\n        printer-location (textWithoutLanguage) = %s\n        printer-is-shared (boolean) = true\n        printer-error-policy (nameWithoutLanguage) = stop-printer\n' \
+  "$F_URI" "$F_INFO" "$F_LOC" > "$SANDBOX/ipp/Fancy"
+assert_eq "escaped: the stub answers like ipptool" 'socket://\[fe80::1%25en0]:9100' \
+  "$("$SPLIX_IPPTOOL" -t -v "ipp://%2Fprivate%2Fvar%2Frun%2Fcupsd/printers/Fancy" x.test | sed -n 's/^ *device-uri (uri) = //p')"
+assert_status "escaped: first save" 0 sq_save_all "$DIR"
+first="$(cat "$DIR/Fancy.conf")"
+rm -f "$SPLIX_CUPS_PPD_DIR/Fancy.ppd" "$SANDBOX/ipp/Fancy"
+sq_restore_all "$DIR"
+a="$(args_of Fancy)"
+assert_eq "escaped: -v gets the address exactly" 1 "$(printf '%s\n' "$a" | grep -c -x -F -- "$F_URI")"
+assert_eq "escaped: -D gets the description exactly" 1 "$(printf '%s\n' "$a" | grep -c -x -F -- "$F_INFO")"
+assert_eq "escaped: -L gets the location exactly" 1 "$(printf '%s\n' "$a" | grep -c -x -F -- "$F_LOC")"
+assert_eq "escaped: no backslash added anywhere" 0 "$(printf '%s\n' "$a" | grep -c -F -e '\\' -e '\"' -e '\[')"
+assert_eq "escaped: sq_uri_owner finds the IPv6 queue" Fancy "$(sq_uri_owner "$F_URI")"
+assert_status "escaped: second save" 0 sq_save_all "$DIR"
+assert_eq "escaped: second record equals the first" "$first" "$(cat "$DIR/Fancy.conf")"
+
+# 8. an error policy that is not one of CUPS's four cannot add lpadmin options
+reset
+record Pol "$URI" Pol "" false 'retry-job printer-is-shared=true' no
+record Stop "$URI" Stop "" false stop-printer no
+sq_restore_all "$DIR"
+a="$(args_of Pol)"
+assert_eq "hostile policy: replaced by retry-job" 1 "$(printf '%s\n' "$a" | grep -c -x -F 'printer-error-policy=retry-job')"
+assert_eq "hostile policy: no extra option" 0 "$(printf '%s\n' "$a" | grep -c -F 'printer-is-shared=true')"
+assert_eq "hostile policy: the queue is not shared" false "$(sq_attr Pol printer-is-shared)"
+assert_eq "valid policy kept" 1 "$(args_of Stop | grep -c -x -F 'printer-error-policy=stop-printer')"
 finish

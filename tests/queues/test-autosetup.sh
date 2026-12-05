@@ -73,6 +73,19 @@ assert_contains "restore: first call has -v" "$(cat "$SANDBOX/lpadmin/1.args")" 
 assert_contains "restore: second call refreshes" "$(cat "$SANDBOX/lpadmin/2.args")" "ml2160.ppd.gz"
 assert_eq "restore: record consumed" 0 "$(ls -A "$DIR" | wc -l | tr -d ' ')"
 
+# saved record under a custom name at the detected printer's address, nothing installed:
+# restored, and detection then finds it by its address instead of adding Samsung_ML-2160
+reset
+printf 'uri=%s\ninfo=Oficina\nlocation=\nshared=false\nerror_policy=retry-job\nserver_default=no\n' "$URI" > "$DIR/Oficina.conf"
+gunzip -c "$TOP/build/ppds/ml2160.ppd.gz" > "$DIR/Oficina.ppd"
+run
+assert_eq "custom name: exactly one queue" "Oficina " "$(queues)"
+assert_eq "custom name: restored once" 1 "$(lpadmin_count p:Oficina)"
+assert_eq "custom name: no Samsung_ML-2160 added" 0 "$(lpadmin_count p:Samsung_ML-2160)"
+assert_contains "custom name: log says restored" "$(cat "$SANDBOX/out")" "restored queue Oficina -> $URI"
+assert_contains "custom name: log says the printer has it" "$(cat "$SANDBOX/out")" "already has queue Oficina"
+assert_eq "custom name: record consumed" 0 "$(ls -A "$DIR" | wc -l | tr -d ' ')"
+
 # nothing at all
 reset
 run
