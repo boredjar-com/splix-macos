@@ -120,6 +120,7 @@ Requirements: Xcode or the Command Line Tools. Nothing else.
 ./macos/build.sh                 # build/rastertoqpdl (universal) + build/ppds/*.ppd.gz, validates PPDs
 ./tests/smoke.sh                 # offline: PDF → CUPS raster → QPDL for all 82 PPDs, no printer needed
 ./tests/airprint.sh              # AirPrint bridge, in a sandbox: no printer, no root, nothing advertised
+./tests/cache-race.sh            # the thread race fixed in SpliX's page cache, with AddressSanitizer
 sudo ./macos/install.sh          # installs filter + PPDs system-wide and restarts cupsd
 sudo ./macos/install.sh --add-printer Samsung_ML-2160 socket://AirPort-Express.local:9100 ml2160
 ./macos/make-pkg.sh 2.0.1-macos5 # build/SpliX-macOS-2.0.1-macos5.pkg (double-click installer)
@@ -133,9 +134,10 @@ Install locations: `/Library/Printers/SpliX/rastertoqpdl` and
 
 | Path | Purpose |
 |------|---------|
-| `third_party/splix-2.0.1/` | SpliX 2.0.1 sources and PPDs, **unmodified** (GPL-2.0) |
+| `third_party/splix-2.0.1/` | SpliX 2.0.1 sources and PPDs, **unmodified** (GPL-2.0); fixes are in `macos/patches/` |
 | `third_party/jbigkit-2.1/libjbig/` | JBIG-KIT 2.1, `libjbig85` only, **unmodified** (GPL-2.0-or-later) |
 | `macos/Makefile` | universal build of `rastertoqpdl` and the AirPrint launcher, ad-hoc code-signed |
+| `macos/patches/` | fixes to SpliX, applied at build time to copies of its sources |
 | `macos/gen-ppds.sh` | PPD rewrite for macOS: absolute filter path, `(SpliX)` NickName, `1284DeviceID` for Samsung models |
 | `macos/splix-autosetup.sh` | detects Samsung printers (USB / Bonjour), creates queues with the right PPD, repairs vendor-driver queues; run by the installer |
 | `macos/make-pkg.sh` · `macos/pkg/` | double-click installer: component pkg + welcome / license / conclusion panes |
@@ -148,6 +150,7 @@ Install locations: `/Library/Printers/SpliX/rastertoqpdl` and
 | `macos/airprint/splix-airprint-lib.sh` | settings and helpers shared by the three scripts above |
 | `tests/smoke.sh` | end-to-end offline test across every PPD |
 | `tests/airprint.sh` · `tests/airprint/` | AirPrint bridge tests |
+| `tests/cache-race.sh` · `tests/cache-race/` | regression test for the page cache race (`macos/patches/cache.cpp.patch`) |
 | `scripts/gen-supported-list.sh` | regenerates `docs/SUPPORTED-PRINTERS.md` |
 | `docs/` | root-cause analysis, supply-level investigation, AirPrint, troubleshooting, verification log |
 

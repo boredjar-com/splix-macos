@@ -34,7 +34,20 @@ OBJS       := $(patsubst $(SPLIX)/src/%.cpp,$(BUILD)/obj/%.o,$(SPLIX_SRCS)) \
 
 LAUNCHER   := $(BUILD)/splix-airprint-launcher
 
+# Fixes to SpliX, applied at build time to copies under build/src so that third_party/ stays
+# as upstream shipped it: macos/patches/<file>.cpp.patch patches src/<file>.cpp.
+PATCHES      := $(wildcard $(TOP)/macos/patches/*.cpp.patch)
+PATCHED_OBJS := $(patsubst $(TOP)/macos/patches/%.cpp.patch,$(BUILD)/obj/%.o,$(PATCHES))
+
 all: $(BUILD)/rastertoqpdl $(LAUNCHER)
+
+$(BUILD)/src/%.cpp: $(SPLIX)/src/%.cpp $(TOP)/macos/patches/%.cpp.patch
+	@mkdir -p $(dir $@)
+	patch --quiet --forward -o $@ $< $(TOP)/macos/patches/$*.cpp.patch
+
+$(PATCHED_OBJS): $(BUILD)/obj/%.o: $(BUILD)/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/obj/%.o: $(SPLIX)/src/%.cpp
 	@mkdir -p $(dir $@)

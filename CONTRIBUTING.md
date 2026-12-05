@@ -22,9 +22,10 @@ Attach `splix-debug.log` (scrub user names if you care), `sw_vers`, `uname -m` a
 ## Code
 
 * `third_party/` is vendored upstream code. Do **not** patch it in place; put macOS-specific
-  changes in `macos/` (build flags, PPD rewriting) so upstream can be swapped later.
+  changes in `macos/` (build flags, PPD rewriting) so upstream can be swapped later. A fix to
+  SpliX itself goes in `macos/patches/<file>.cpp.patch`, which the build applies to a copy.
 * Run `./macos/build.sh && ./tests/smoke.sh` before a PR. The CI workflow does the same on a
-  GitHub macOS runner.
+  GitHub macOS runner, plus `./tests/airprint.sh` and `./tests/cache-race.sh`.
 * Shell scripts: `bash -n` clean and `set -euo pipefail` where it makes sense.
 * Commits: plain English, imperative mood.
 

@@ -13,6 +13,12 @@
   its state. New tests: `./tests/airprint.sh` (no printer, no root, nothing advertised).
 * The release's `SHA256SUMS.txt` lists the bare file name, so `shasum -c` works next to the
   downloaded package.
+* **Fixed an occasional crash of the filter** (`Filter failed`), present in every earlier
+  release: two threads of SpliX's page cache could use a page's cache entry after the other
+  had freed it. In our tests it hit about once in 5,000 one-page jobs run 16 at a time. The
+  fix is a patch applied at build time (`macos/patches/cache.cpp.patch`; `third_party/` stays
+  unmodified). OpenPrinting's SpliX has half of it since January 2026 (issue #15). New test:
+  `./tests/cache-race.sh`.
 
 ## 2.0.1-macos4 — 2026-10-17
 

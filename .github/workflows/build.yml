@@ -11,6 +11,8 @@ jobs:
         run: ./tests/smoke.sh
       - name: AirPrint bridge tests
         run: ./tests/airprint.sh
+      - name: Page cache race test
+        run: ./tests/cache-race.sh
       - name: Build installer package
         run: ./macos/make-pkg.sh
       - uses: actions/upload-artifact@v4

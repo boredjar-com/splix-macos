@@ -1,0 +1,76 @@
+SpliX 2.0.1, src/cache.cpp: fix a race between the cache controller thread and the
+main thread that crashed rastertoqpdl now and then (SIGSEGV, "Filter failed").
+
+The controller stored a finished page in the page table, released the table lock, and
+only then read the entry again and linked it into the in-memory list. The main thread
+can be awake at that moment (each compression thread that reaches the end of the
+document posts _pageAvailable through setNumberOfPages), so getNextPage() could take
+the entry from the table and delete it in between: the controller then read freed
+memory, or the main thread followed links that were not set yet (_previous is not
+initialised by the constructor; _next may still point into the waiting list).
+
+The controller now does everything with the entry before releasing the lock, calling
+__registerIntoCacheList() directly (what __manageMemoryCache(entry) does, without
+taking the same non-recursive lock again). The constructor also sets _previous to NULL,
+as OpenPrinting's SpliX does since commit c60c4a21 (issue #15).
+
+Applied at build time by macos/Makefile to a copy under build/src; third_party/ stays
+as upstream shipped it.
+
+--- a/src/cache.cpp
++++ b/src/cache.cpp
+@@ -269,7 +269,9 @@
+                 _waitingListLock.unlock();
+             }
+ 
+-            // Store the entry in the page table
++            // Store the entry in the page table, and finish with it before
++            // releasing the lock: once the entry is in the table and the lock is
++            // free, the main thread may take it and delete it (getNextPage).
+             {
+                 _pageTableLock.lock();
+ 
+@@ -294,22 +296,21 @@
+ 
+                 // Store the page in the table
+                 _pages[entry->page()->pageNr() - 1] = entry;
+-                _pageTableLock.unlock();
+-            }
+-            _pagesInTable++;
++                _pagesInTable++;
+ 
+-            // Does the main thread needs this page?
+-            if (_pageRequested == entry->page()->pageNr()) {
+-                _pageTableLock.lock();
+-                entry->setNext(NULL);
+-                entry->setPrevious(NULL);
+-                _pageAvailable++;
+-                _pageTableLock.unlock();
++                // Does the main thread needs this page?
++                if (_pageRequested == entry->page()->pageNr()) {
++                    entry->setNext(NULL);
++                    entry->setPrevious(NULL);
++                    _pageAvailable++;
+ 
+-            // So check whether the page can be kept in memory or have to
+-            // be swapped on the disk
+-            } else 
+-                __manageMemoryCache(entry);
++                // So check whether the page can be kept in memory or have to
++                // be swapped on the disk (what __manageMemoryCache(entry) does,
++                // without taking the lock again)
++                } else
++                    __registerIntoCacheList(entry, _pagesInMemory >= CACHESIZE);
++                _pageTableLock.unlock();
++            }
+         }
+     }
+ 
+@@ -513,6 +514,7 @@
+ {
+     _tempFile = NULL;
+     _next = NULL;
++    _previous = NULL;
+     _page = page;
+ }
+ 

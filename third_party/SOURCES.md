@@ -6,5 +6,6 @@
 | JBIG-KIT (libjbig85 only) | 2.1 | GPL-2.0-or-later | https://www.cl.cam.ac.uk/~mgk25/jbigkit/download/jbigkit-2.1.tar.gz | de7106b6bfaf495d6865c7dd7ac6ca1381bd12e0d81405ea81e7f2167263d932 |
 
 Both trees are vendored unmodified. All macOS-specific changes live in `macos/`
-and are applied at build time (compiler flags, PPD rewriting). Upstream SpliX:
+and are applied at build time (compiler flags, PPD rewriting, and fixes to SpliX kept as
+patches in `macos/patches/`, applied to copies under `build/src`). Upstream SpliX:
 http://splix.ap2c.org — Aurélien Croc (AP²C).
