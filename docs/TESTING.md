@@ -79,3 +79,16 @@ Run on 2026-12-04: macOS 27.2.1 (Apple silicon, FileVault on), an iPhone, a Sams
 | Upgrade the package while on | Still on afterwards | pass: still on, service restarted on the new scripts within 1 s, new name advertised and the old one gone |
 | Uninstall | No service, no files, not visible | pass, run with the bridge on: no driver folder, no PPDs, no LaunchDaemon, no state folder, launchd no longer knows the service, no process, nothing advertised, port closed, receipt gone, queue removed |
 | Idle cost with one printer shared | A few MB per process, 0.0% CPU | supervisor 2.0 MB resident and 0.02 s of CPU in 60 s; bridge 3.1 MB and no CPU |
+
+### Release 2.0.1-macos5 (2026-12-05)
+
+Same Mac (macOS 27.2.1), iPhone and printer. The package is the signed and notarized one that
+was published.
+
+| Case | Expected | Result |
+|------|----------|--------|
+| Install the package over the earlier test build, with AirPrint on | Patched filter in place, still on | pass: the installed filter is byte-identical to the package's; still on, same port (8632), same certificate |
+| One page from the Mac (Chrome), one-sided | Prints | pass (job 121) |
+| One page from the iPhone through the bridge | Prints | pass (job 122, A4, `fit-to-page`) |
+| Two-sided (manual duplex) on paper | Prints | not run. Covered offline only: the filter's output is byte-identical before and after the cache fix for manual-duplex jobs |
+| `brew upgrade --cask splix-macos` from 2.0.1-macos3, AirPrint on, the AirPort Express advertising no printer at that moment | Still on afterwards | partial: the upgrade succeeded, but the old cask's `uninstall` removed the queue and the installer, finding no printer, did not create it again; `status` said `on (queue missing)`. After `sudo /Library/Printers/SpliX/splix-autosetup.sh`, with the printer advertised again, the queue came back (A4) and the service started the bridge within 3 s, on port 8632 and with the same certificate, without running `on` |
