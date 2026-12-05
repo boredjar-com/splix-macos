@@ -18,6 +18,7 @@ rm -rf "$PPD_DIR/SpliX" "$PPD_DIR"/SpliX-*.ppd.gz   # drop any previous layout
 install -o root -g wheel -m 755 "$TOP/build/rastertoqpdl" "$FILTER_DIR/rastertoqpdl"
 install -o root -g wheel -m 755 "$TOP/macos/splix-autosetup.sh" "$FILTER_DIR/splix-autosetup.sh"
 install -o root -g wheel -m 755 "$TOP/macos/uninstall.sh" "$FILTER_DIR/splix-uninstall.sh"
+install -o root -g wheel -m 755 "$TOP/macos/splix-queues.sh" "$FILTER_DIR/splix-queues.sh"
 install -o root -g wheel -m 644 "$TOP/assets/SpliX.icns" "$FILTER_DIR/SpliX.icns"
 # AirPrint bridge (off until "splix-airprint on"; see docs/AIRPRINT.md).
 install -o root -g wheel -m 755 "$TOP/macos/airprint/splix-airprint" "$FILTER_DIR/splix-airprint"

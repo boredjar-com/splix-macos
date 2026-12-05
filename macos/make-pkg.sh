@@ -25,6 +25,7 @@ mkdir -p "$STAGE/Library/Printers/SpliX" "$STAGE/Library/Printers/PPDs/Contents/
 cp -X "$TOP/build/rastertoqpdl" "$STAGE/Library/Printers/SpliX/rastertoqpdl"
 cp -X "$TOP/macos/splix-autosetup.sh" "$STAGE/Library/Printers/SpliX/splix-autosetup.sh"
 cp -X "$TOP/macos/uninstall.sh" "$STAGE/Library/Printers/SpliX/splix-uninstall.sh"
+cp -X "$TOP/macos/splix-queues.sh" "$STAGE/Library/Printers/SpliX/splix-queues.sh"
 cp -X "$TOP/assets/SpliX.icns" "$STAGE/Library/Printers/SpliX/SpliX.icns"
 # AirPrint bridge. Only files in the driver's folder: the LaunchDaemon is registered by the
 # first "splix-airprint on", never by installing, so a Mac that does not use it gets nothing.
@@ -42,7 +43,7 @@ chmod 644 "$STAGE/Library/Printers/PPDs/Contents/Resources/"SpliX-*.ppd.gz
 cat > "$SCRIPTS/postinstall" <<'POST'
 #!/bin/bash
 chown -R root:wheel /Library/Printers/SpliX /Library/Printers/PPDs/Contents/Resources/SpliX-*.ppd.gz
-chmod 755 /Library/Printers/SpliX/rastertoqpdl /Library/Printers/SpliX/splix-autosetup.sh /Library/Printers/SpliX/splix-uninstall.sh
+chmod 755 /Library/Printers/SpliX/rastertoqpdl /Library/Printers/SpliX/splix-autosetup.sh /Library/Printers/SpliX/splix-uninstall.sh /Library/Printers/SpliX/splix-queues.sh
 chmod 755 /Library/Printers/SpliX/splix-airprint /Library/Printers/SpliX/splix-airprint-service /Library/Printers/SpliX/splix-airprint-job /Library/Printers/SpliX/splix-airprint-lib.sh /Library/Printers/SpliX/splix-airprint-launcher
 chmod 644 /Library/Printers/SpliX/SpliX.icns /Library/Printers/SpliX/com.boredjar.splix-macos.airprint.plist
 rm -rf /Library/Printers/PPDs/Contents/Resources/SpliX   # legacy subfolder layout

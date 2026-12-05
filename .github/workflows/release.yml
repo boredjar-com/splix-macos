@@ -17,6 +17,8 @@ jobs:
         run: ./tests/duplex.sh
       - name: AirPrint bridge tests
         run: ./tests/airprint.sh
+      - name: Print queue save tests
+        run: ./tests/queues.sh
       - name: Build installer package
         run: |
           VER="${GITHUB_REF_NAME#v}"

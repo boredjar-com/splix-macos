@@ -29,6 +29,9 @@ for f in splix-airprint splix-airprint-service splix-airprint-job splix-airprint
   assert_eq "payload: $f is there, mode 755" 755 "$(mode "$dir/$f")"
   assert_status "payload: $f matches the source" 0 cmp -s "$TOP/macos/airprint/$f" "$dir/$f"
 done
+assert_eq "payload: splix-queues.sh is there, mode 755" 755 "$(mode "$dir/splix-queues.sh")"
+assert_status "payload: splix-queues.sh matches the source" 0 cmp -s "$TOP/macos/splix-queues.sh" "$dir/splix-queues.sh"
+assert_eq "postinstall: splix-queues.sh is made executable" 1 "$(grep -c "chmod 755 .*splix-queues.sh" "$postinstall")"
 assert_eq "payload: service definition is there, mode 644" 644 "$(mode "$dir/$LABEL.plist")"
 assert_eq "payload: the filter is still 755" 755 "$(mode "$dir/rastertoqpdl")"
 
@@ -84,4 +87,8 @@ for w in build.yml release.yml; do
   y="$TOP/.github/workflows/$w"
   assert_status "$w runs the AirPrint tests after the smoke test" 0 before "$(line_of "$y" './tests/smoke.sh')" "$(line_of "$y" './tests/airprint.sh')"
 done
+for w in build.yml release.yml; do
+  assert_status "$w runs the queue tests" 0 test -n "$(line_of "$TOP/.github/workflows/$w" './tests/queues.sh')"
+done
+assert_status "install.sh installs splix-queues.sh" 0 grep -qE 'install -o root -g wheel -m 755 .*macos/splix-queues.sh" ' "$TOP/macos/install.sh"
 finish

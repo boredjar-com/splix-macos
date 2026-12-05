@@ -13,6 +13,8 @@ jobs:
         run: ./tests/duplex.sh
       - name: AirPrint bridge tests
         run: ./tests/airprint.sh
+      - name: Print queue save tests
+        run: ./tests/queues.sh
       - name: Page cache race test
         run: ./tests/cache-race.sh
       - name: Build installer package
