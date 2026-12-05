@@ -12,6 +12,9 @@ SPLIX_LPINFO="${SPLIX_LPINFO:-/usr/sbin/lpinfo}"
 . "$(dirname "$0")/splix-queues.sh" || { echo "cannot load splix-queues.sh"; exit 1; }
 DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
 say() { echo "$*"; [ $DRY -eq 1 ] || echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
+# The first line of every run says which release it belongs to.
+if [ -f "$(dirname "$0")/VERSION" ]; then say "$(cat "$(dirname "$0")/VERSION")"
+else say "SpliX for macOS, development copy (no VERSION file)"; fi
 
 # Console user's locale decides Letter vs A4 (the script runs as root from the installer).
 user="$(stat -f %Su /dev/console 2>/dev/null || echo root)"

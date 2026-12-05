@@ -16,6 +16,12 @@ assert_contains "and says which file" "$out" "ml2160 2.ppd.gz"
 assert_status "no package was produced" 1 test -e "$PKG"
 rm -f "$TOP/build/ppds/ml2160 2.ppd.gz"
 
+for bad in 3.0 v3.0.0; do
+  out="$("$TOP/macos/make-pkg.sh" "$bad" 2>&1)"; assert_status "version '$bad' is refused" 1 test $? -eq 0
+  assert_contains "'$bad': says the expected format" "$out" "X.Y.Z"
+  assert_status "'$bad': no package was produced" 1 test -e "$TOP/build/SpliX-macOS-$bad.pkg"
+done
+
 assert_status "package builds" 0 "$TOP/macos/make-pkg.sh" "$VER"
 pkgutil --expand-full "$PKG" "$SANDBOX/expanded" >/dev/null 2>&1
 payload="$(find "$SANDBOX/expanded" -type d -name Payload | head -1)"
@@ -33,6 +39,9 @@ assert_eq "payload: splix-queues.sh is there, mode 755" 755 "$(mode "$dir/splix-
 assert_status "payload: splix-queues.sh matches the source" 0 cmp -s "$TOP/macos/splix-queues.sh" "$dir/splix-queues.sh"
 assert_eq "postinstall: splix-queues.sh is made executable" 1 "$(grep -c "chmod 755 .*splix-queues.sh" "$postinstall")"
 assert_eq "payload: service definition is there, mode 644" 644 "$(mode "$dir/$LABEL.plist")"
+assert_eq "payload: VERSION says which release this is" "SpliX for macOS 0.0.0-test (SpliX 2.0.1)" "$(cat "$dir/VERSION" 2>/dev/null)"
+assert_eq "payload: VERSION is mode 644" 644 "$(mode "$dir/VERSION")"
+assert_contains "installer: Distribution carries the numeric version" "$(cat "$SANDBOX/expanded/Distribution")" 'version="0.0.0"'
 assert_eq "payload: the filter is still 755" 755 "$(mode "$dir/rastertoqpdl")"
 
 # The program launchd starts is a small compiled launcher, so that it can carry the project's

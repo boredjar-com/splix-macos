@@ -9,6 +9,14 @@ cmd="$TOP/macos/airprint/splix-airprint"; TAB="$(printf '\t')"
 sleeper=""; test_cleanup() { [ -z "$sleeper" ] || kill "$sleeper" 2>/dev/null; }
 plain_row() { "$cmd" status --plain | grep "^$1$TAB"; }
 
+# --- --version ------------------------------------------------------------------------------
+assert_eq "--version from a checkout: the development line" "SpliX for macOS, development copy (no VERSION file)" "$("$cmd" --version)"
+assert_status "--version needs no root, exits 0" 0 "$cmd" --version
+mkdir "$SANDBOX/vc"
+cp "$cmd" "$TOP/macos/airprint/splix-airprint-lib.sh" "$SANDBOX/vc/"
+echo "SpliX for macOS 9.9.9 (SpliX 2.0.1)" > "$SANDBOX/vc/VERSION"
+assert_eq "--version prints the VERSION file next to it" "SpliX for macOS 9.9.9 (SpliX 2.0.1)" "$("$SANDBOX/vc/splix-airprint" --version)"
+
 # --- a Mac where AirPrint was never turned on ---------------------------------------------
 assert_eq "plain status, nothing set up" "Office.Laser${TAB}off${TAB}no${TAB}-${TAB}Samsung ML-3471ND AirPrint @ Office Mac
 Samsung_ML-2160${TAB}off${TAB}no${TAB}-${TAB}Samsung ML-2160 AirPrint @ Office Mac" "$("$cmd" status --plain)"

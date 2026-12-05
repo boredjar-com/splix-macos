@@ -80,10 +80,23 @@ printer is plugged in; pick the `(SpliX)` entry instead, or run
 
 ```bash
 brew install --cask boredjar-com/tap/splix-macos                 # Homebrew users
-sudo installer -pkg SpliX-macOS-2.0.1-macos5.pkg -target /       # same as double-click
+sudo installer -pkg SpliX-macOS-3.0.0.pkg -target /                 # same as double-click
 sudo /Library/Printers/SpliX/splix-autosetup.sh --dry-run        # show what would be added
 lpadmin -p Samsung_ML-2160 -E -v socket://AirPort-Express.local:9100 \
   -P /Library/Printers/PPDs/Contents/Resources/SpliX-ml2160.ppd.gz -o PageSize=A4   # manual
+```
+
+### Versions
+
+SpliX for macOS has its own version number, in the form `X.Y.Z`, since 3.0.0: a fix raises the
+last number (3.0.1), a new feature the middle one (3.1.0), and a change that needs action from
+you the first (4.0.0). It is always shown with the SpliX it builds, as
+`SpliX for macOS 3.0.0 (SpliX 2.0.1)`. Releases up to 2.0.1-macos5 were SpliX 2.0.1 plus a
+packaging counter; every release so far builds SpliX 2.0.1. To see which one is installed:
+
+```bash
+/Library/Printers/SpliX/splix-airprint --version
+pkgutil --pkg-info com.boredjar.splix-macos
 ```
 
 ## Print from iPhone and iPad (AirPrint)
@@ -123,8 +136,8 @@ Requirements: Xcode or the Command Line Tools. Nothing else.
 ./tests/cache-race.sh            # the thread race fixed in SpliX's page cache, with AddressSanitizer
 sudo ./macos/install.sh          # installs filter + PPDs system-wide and restarts cupsd
 sudo ./macos/install.sh --add-printer Samsung_ML-2160 socket://AirPort-Express.local:9100 ml2160
-./macos/make-pkg.sh 2.0.1-macos5 # build/SpliX-macOS-2.0.1-macos5.pkg (double-click installer)
-./macos/sign-notarize.sh 2.0.1-macos5   # maintainers: Developer ID build + notarization + stapling
+./macos/make-pkg.sh 3.0.0        # build/SpliX-macOS-3.0.0.pkg (double-click installer)
+./macos/sign-notarize.sh 3.0.0          # maintainers: Developer ID build + notarization + stapling
 ```
 
 Install locations: `/Library/Printers/SpliX/rastertoqpdl` and

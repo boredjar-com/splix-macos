@@ -9,10 +9,10 @@
 #   1. Certificates "Developer ID Application" and "Developer ID Installer" in the login keychain
 #      (Xcode → Settings → Accounts → Manage Certificates → +).
 #   2. xcrun notarytool store-credentials splix-notary   (Apple ID + app-specific password + Team ID)
-# Usage: ./macos/sign-notarize.sh 2.0.1-macos2        -> build/SpliX-macOS-2.0.1-macos2.pkg
+# Usage: ./macos/sign-notarize.sh 3.0.0        -> build/SpliX-macOS-3.0.0.pkg
 set -euo pipefail
 TOP="$(cd "$(dirname "$0")/.." && pwd)"
-VER="${1:?version, e.g. 2.0.1-macos2}"
+VER="${1:?version, e.g. 3.0.0}"
 APP_ID="${SPLIX_APP_IDENTITY:-Developer ID Application}"      # substring match works for codesign
 INST_ID="${SPLIX_INSTALLER_IDENTITY:-$(security find-identity -v -p basic | sed -n 's/.*"\(Developer ID Installer: [^"]*\)".*/\1/p' | head -1)}"
 PROFILE="${SPLIX_NOTARY_PROFILE:-splix-notary}"

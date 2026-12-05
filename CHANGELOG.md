@@ -2,6 +2,9 @@
 
 ## 3.0.0 — unreleased
 
+* **Its own version number.** From 3.0.0 on, SpliX for macOS is numbered `X.Y.Z` and shown as
+  `SpliX for macOS 3.0.0 (SpliX 2.0.1)`; the `-macosN` counter is retired. The installer carries a
+  `VERSION` file, `splix-airprint --version` prints it, and each autosetup run logs it first.
 * **Homebrew upgrades keep your print queues.** They are saved before the old version is
   removed and restored by the installer, even when the printer is off. This protects upgrades
   from 3.0.0 on.

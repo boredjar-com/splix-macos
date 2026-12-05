@@ -5,6 +5,7 @@
 #     splix-airprint status [--plain]     what is shared, and under which name
 #     splix-airprint on  [QUEUE...]       share these printers (all SpliX printers if none named)
 #     splix-airprint off [QUEUE...]       stop sharing them (everything if none named)
+#     splix-airprint --version            which SpliX for macOS release this is
 #
 # A printer is "on" when a marker file with its queue name exists in the enabled folder. The
 # background service (splix-airprint-service) watches that folder and keeps one AirPrint bridge
@@ -224,6 +225,11 @@ cmd_off() {
   done
 }
 
+if [ "${1:-}" = "--version" ]; then
+  if [ -f "$self_dir/VERSION" ]; then cat "$self_dir/VERSION"
+  else echo "SpliX for macOS, development copy (no VERSION file)"; fi
+  exit 0
+fi
 [ $# -ge 1 ] || usage
 sub="$1"; shift
 case "$sub" in
