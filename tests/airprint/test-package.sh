@@ -5,7 +5,15 @@
 . "$(dirname "$0")/harness.sh"; new_sandbox
 VER=0.0.0-test; PKG="$TOP/build/SpliX-macOS-$VER.pkg"
 LABEL=com.boredjar.splix-macos.airprint
-test_cleanup() { rm -f "$PKG" "$TOP/build/ppds/ml2160 2.ppd.gz"; }
+# make-pkg.sh rewrites build/VERSION; it is put back afterwards (or removed if there was none),
+# so a test run after sign-notarize.sh does not leave publish.sh a VERSION that is not the
+# signed package's.
+if [ -f "$TOP/build/VERSION" ]; then cp -p "$TOP/build/VERSION" "$SANDBOX/VERSION.before"; else : > "$SANDBOX/VERSION.absent"; fi
+test_cleanup() {
+  rm -f "$PKG" "$TOP/build/ppds/ml2160 2.ppd.gz"
+  if [ -f "$SANDBOX/VERSION.before" ]; then cp -p "$SANDBOX/VERSION.before" "$TOP/build/VERSION"
+  elif [ -f "$SANDBOX/VERSION.absent" ]; then rm -f "$TOP/build/VERSION"; fi
+}
 [ -x "$TOP/build/rastertoqpdl" ] || { echo "$T_NAME: build first: ./macos/build.sh"; exit 1; }
 
 # This checkout may live in iCloud Drive, which brings files back as "name 2.ext" after a build
