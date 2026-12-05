@@ -1,5 +1,7 @@
-SpliX 2.0.1, src/cache.cpp: fix a race between the cache controller thread and the
-main thread that crashed rastertoqpdl now and then (SIGSEGV, "Filter failed").
+SpliX 2.0.1, src/cache.cpp: two fixes to SpliX's page cache.
+
+1. A race between the cache controller thread and the main thread that crashed
+rastertoqpdl now and then (SIGSEGV, "Filter failed").
 
 The controller stored a finished page in the page table, released the table lock, and
 only then read the entry again and linked it into the in-memory list. The main thread
@@ -14,12 +16,43 @@ __registerIntoCacheList() directly (what __manageMemoryCache(entry) does, withou
 taking the same non-recursive lock again). The constructor also sets _previous to NULL,
 as OpenPrinting's SpliX does since commit c60c4a21 (issue #15).
 
+2. Manual two-sided jobs of 31 pages or more never finished.
+
+SpliX keeps at most CACHESIZE (30) pages in memory and swaps the others to /tmp. In
+manual duplex it prints the even pages from the last down, then the odd pages from the
+first up (policy EvenDecreasing), so the in-memory list ends with odd pages. Each time
+the main thread takes a page, the controller preloads the page that follows the last
+one in memory, but computed it as "two less", right only after an even page: after an
+odd page it picked the odd page before it, already in memory, instead of the next one,
+on disk. It linked that page into the list a second time (getNextPage() could then
+write through a pointer to a freed entry) and counted it twice. With the count too
+high, the controller came to believe that every page in the table was in memory
+(_pagesInMemory == _pagesInTable) and stopped restoring pages: the main thread waited
+forever for the next page on disk, and the swap files stayed in /tmp.
+
+After an odd page the preload now takes the next odd page, as the OddIncreasing case
+already does. Only which page is preloaded changes, not the pages printed or their
+order.
+
 Applied at build time by macos/Makefile to a copy under build/src; third_party/ stays
 as upstream shipped it.
 
 --- a/src/cache.cpp
 +++ b/src/cache.cpp
-@@ -269,7 +269,9 @@
+@@ -172,7 +172,11 @@
+                     nr = 1;
+                 break;
+             case EvenDecreasing:
+-                if (nr == 2)
++                // Even pages come first, decreasing, then odd pages,
++                // increasing: the page after an odd page is the next odd one
++                if (nr % 2)
++                    nr += 2;
++                else if (nr == 2)
+                     nr = 1;
+                 else
+                     nr -= 2;
+@@ -269,7 +273,9 @@
                  _waitingListLock.unlock();
              }
  
@@ -30,7 +63,7 @@ as upstream shipped it.
              {
                  _pageTableLock.lock();
  
-@@ -294,22 +296,21 @@
+@@ -294,22 +300,21 @@
  
                  // Store the page in the table
                  _pages[entry->page()->pageNr() - 1] = entry;
@@ -66,7 +99,7 @@ as upstream shipped it.
          }
      }
  
-@@ -513,6 +514,7 @@
+@@ -513,6 +518,7 @@
  {
      _tempFile = NULL;
      _next = NULL;

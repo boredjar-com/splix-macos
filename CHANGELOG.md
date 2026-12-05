@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0 — unreleased
+
+* **Fixed manual two-sided jobs of 31 pages or more**, which hung the filter: the job never
+  finished, present in every earlier release. SpliX keeps 30 pages in memory and swaps the
+  rest to disk; in a manual two-sided job it then lost track of a page on disk and waited for
+  it forever. Upstream SpliX has the same limit (`CACHESIZE=30`). The fix is in
+  `macos/patches/cache.cpp.patch`; the output of every job that printed before is unchanged.
+  New test: `./tests/duplex.sh`.
+
 ## 2.0.1-macos5 — 2026-12-05
 
 * **Print from iPhone and iPad.** A Mac that prints through SpliX can now share its printer
