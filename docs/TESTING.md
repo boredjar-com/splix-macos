@@ -92,3 +92,16 @@ was published.
 | One page from the iPhone through the bridge | Prints | pass (job 122, A4, `fit-to-page`) |
 | Two-sided (manual duplex) on paper | Prints | not run. Covered offline only: the filter's output is byte-identical before and after the cache fix for manual-duplex jobs |
 | `brew upgrade --cask splix-macos` from 2.0.1-macos3, AirPrint on, the AirPort Express advertising no printer at that moment | Still on afterwards | partial: the upgrade succeeded, but the old cask's `uninstall` removed the queue and the installer, finding no printer, did not create it again; `status` said `on (queue missing)`. After `sudo /Library/Printers/SpliX/splix-autosetup.sh`, with the printer advertised again, the queue came back (A4) and the service started the bridge within 3 s, on port 8632 and with the same certificate, without running `on` |
+
+## Release 3.0.0
+
+### Filter output compared with 2.0.1-macos5 (offline, 2026-12-05)
+
+macOS 27.2.1, Apple silicon, no printer. The 2.0.1-macos5 filter was built from the tag
+`v2.0.1-macos5` (its PPDs are the same as 3.0.0's). Each pair of filters ran on the same CUPS
+raster file with the same arguments and the same PPD, and their output was compared with `cmp`.
+
+| Case | Reference | Result |
+|------|-----------|--------|
+| Jobs that printed before: the one-page test page through all 82 PPDs (A4); the ML-2160 one-sided at 1, 5 and 40 pages (A4); the ML-2160 manual two-sided at 5, 29 and 30 pages (A4, `Duplex=DuplexNoTumble`) | the 2.0.1-macos5 filter | byte-identical: 88 identical, 0 different; every run of both filters exited 0 |
+| Jobs that hung before: the ML-2160 manual two-sided at 31, 32, 33, 50 and 70 pages | the 2.0.1-macos5 sources built with `CACHESIZE=100`, so that no page is swapped to disk (the 2.0.1-macos5 filter itself hangs at 31, 32, 33 and 50 pages under `./tests/duplex.sh`) | byte-identical: the fixed filter, which keeps 30 pages in memory and swaps the rest, prints what the unlimited cache prints |
