@@ -45,12 +45,15 @@ IPPTEST
   return $rc
 }
 
+# _sq_pick ATTR   reads ipptool output on stdin, prints the first value of ATTR
+_sq_pick() { sed -n -E "s/^ +$1 \\([^)]*\\) = //p" | head -1 | tr -d '\r\n'; }
+
 # sq_attr QUEUE ATTR   value of one printer attribute of a live queue; empty if absent
 sq_attr() {
+  local out
   sq_valid_name "$1" || return 0
-  _sq_ipptool "ipp://localhost/printers/$1" Get-Printer-Attributes 2>/dev/null |
-    sed -n -E "s/^ +$2 \\([^)]*\\) = //p" | head -1 | tr -d '\r\n'
-  echo
+  out="$(_sq_ipptool "ipp://localhost/printers/$1" Get-Printer-Attributes 2>/dev/null)"
+  printf '%s\n' "$out" | _sq_pick "$2"; echo
   return 0
 }
 
@@ -63,23 +66,30 @@ sq_is_server_default() {
 }
 
 # sq_save_all DIR   per SpliX queue: DIR/<q>.ppd (byte copy) and DIR/<q>.conf
+# Fails (and keeps any earlier saved files of that queue) if a queue's live attributes cannot be
+# read or it has no device-uri: a record without a uri is useless, so the caller must not go on.
 sq_save_all() {
-  local dir="$1" q shared def
+  local dir="$1" q out uri shared def tmp
   mkdir -p "$dir" && chmod 755 "$dir" || return 1
   while IFS= read -r q; do
     [ -n "$q" ] || continue
-    cp "$SPLIX_CUPS_PPD_DIR/$q.ppd" "$dir/$q.ppd" || return 1
-    shared="$(sq_attr "$q" printer-is-shared)"; [ "$shared" = true ] || shared=false
+    out="$(_sq_ipptool "ipp://localhost/printers/$q" Get-Printer-Attributes 2>/dev/null)" || return 1
+    uri="$(printf '%s\n' "$out" | _sq_pick device-uri)"
+    [ -n "$uri" ] || return 1
+    shared="$(printf '%s\n' "$out" | _sq_pick printer-is-shared)"; [ "$shared" = true ] || shared=false
     if sq_is_server_default "$q"; then def=yes; else def=no; fi
+    tmp="$dir/.$q.$$"
+    cp "$SPLIX_CUPS_PPD_DIR/$q.ppd" "$tmp.ppd" || { rm -f "$tmp.ppd"; return 1; }
     {
-      printf 'uri=%s\n' "$(sq_attr "$q" device-uri)"
-      printf 'info=%s\n' "$(sq_attr "$q" printer-info)"
-      printf 'location=%s\n' "$(sq_attr "$q" printer-location)"
+      printf 'uri=%s\n' "$uri"
+      printf 'info=%s\n' "$(printf '%s\n' "$out" | _sq_pick printer-info)"
+      printf 'location=%s\n' "$(printf '%s\n' "$out" | _sq_pick printer-location)"
       printf 'shared=%s\n' "$shared"
-      printf 'error_policy=%s\n' "$(sq_attr "$q" printer-error-policy)"
+      printf 'error_policy=%s\n' "$(printf '%s\n' "$out" | _sq_pick printer-error-policy)"
       printf 'server_default=%s\n' "$def"
-    } > "$dir/$q.conf" || return 1
-    chmod 600 "$dir/$q.conf"
+    } > "$tmp.conf" || { rm -f "$tmp.ppd" "$tmp.conf"; return 1; }
+    chmod 600 "$tmp.conf"
+    mv -f "$tmp.ppd" "$dir/$q.ppd" && mv -f "$tmp.conf" "$dir/$q.conf" || return 1
   done <<EOQ
 $(sq_list)
 EOQ

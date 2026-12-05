@@ -76,6 +76,18 @@ done
 assert_status "nothing saved for a foreign queue" 1 test -e "$SANDBOX/saved/Other.conf" -o -e "$SANDBOX/saved/Other.ppd"
 assert_eq "the folder is mode 755" 755 "$(mode_of "$SANDBOX/saved")"
 
+# A failing ipptool, or no device-uri, must fail the save and keep the earlier good record.
+good="$(cat "$SANDBOX/saved/Oficina.2.conf")"; goodppd="$(cat "$SANDBOX/saved/Oficina.2.ppd")"
+mv "$SANDBOX/ipp/Oficina.2" "$SANDBOX/ipp-Oficina.2.keep"
+assert_status "ipptool failing: sq_save_all fails" 1 sq_save_all "$SANDBOX/saved"
+assert_eq "ipptool failing: earlier .conf unchanged" "$good" "$(cat "$SANDBOX/saved/Oficina.2.conf")"
+assert_eq "ipptool failing: earlier .ppd unchanged" "$goodppd" "$(cat "$SANDBOX/saved/Oficina.2.ppd")"
+grep -v 'device-uri' "$SANDBOX/ipp-Oficina.2.keep" > "$SANDBOX/ipp/Oficina.2"
+assert_status "no device-uri: sq_save_all fails" 1 sq_save_all "$SANDBOX/saved"
+assert_eq "no device-uri: earlier .conf unchanged" "$good" "$(cat "$SANDBOX/saved/Oficina.2.conf")"
+assert_eq "no leftover temp files" 0 "$(ls -A "$SANDBOX/saved" | grep -c '^\.')"
+mv "$SANDBOX/ipp-Oficina.2.keep" "$SANDBOX/ipp/Oficina.2"
+
 # A queue name that is not a plain name is never used as a path.
 add_queue 'bad name' ml2160
 add_queue '..evil;x' ml2160
