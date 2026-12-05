@@ -33,5 +33,6 @@ xcrun notarytool submit "$SIGNED" --keychain-profile "$PROFILE" --wait
 xcrun stapler staple "$SIGNED"
 spctl -a -vv -t install "$SIGNED"
 mv "$SIGNED" "$UNSIGNED"
-shasum -a 256 "$UNSIGNED" | tee "$TOP/build/SHA256SUMS.txt"
+# Bare file name, so the published SHA256SUMS.txt works with "shasum -c" next to a download.
+(cd "$TOP/build" && shasum -a 256 "SpliX-macOS-$VER.pkg" | tee SHA256SUMS.txt)
 echo "signed, notarized and stapled: $UNSIGNED"
