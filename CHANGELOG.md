@@ -11,6 +11,8 @@
 * Each shared printer keeps the same port for good: iPhones remember a printer by its address.
 * The installer carries the setting across upgrades; the uninstaller removes the service and
   its state. New tests: `./tests/airprint.sh` (no printer, no root, nothing advertised).
+* The release's `SHA256SUMS.txt` lists the bare file name, so `shasum -c` works next to the
+  downloaded package.
 
 ## 2.0.1-macos4 — 2026-10-17
 

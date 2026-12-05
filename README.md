@@ -80,7 +80,7 @@ printer is plugged in; pick the `(SpliX)` entry instead, or run
 
 ```bash
 brew install --cask boredjar-com/tap/splix-macos                 # Homebrew users
-sudo installer -pkg SpliX-macOS-2.0.1-macos2.pkg -target /       # same as double-click
+sudo installer -pkg SpliX-macOS-2.0.1-macos5.pkg -target /       # same as double-click
 sudo /Library/Printers/SpliX/splix-autosetup.sh --dry-run        # show what would be added
 lpadmin -p Samsung_ML-2160 -E -v socket://AirPort-Express.local:9100 \
   -P /Library/Printers/PPDs/Contents/Resources/SpliX-ml2160.ppd.gz -o PageSize=A4   # manual
@@ -122,8 +122,8 @@ Requirements: Xcode or the Command Line Tools. Nothing else.
 ./tests/airprint.sh              # AirPrint bridge, in a sandbox: no printer, no root, nothing advertised
 sudo ./macos/install.sh          # installs filter + PPDs system-wide and restarts cupsd
 sudo ./macos/install.sh --add-printer Samsung_ML-2160 socket://AirPort-Express.local:9100 ml2160
-./macos/make-pkg.sh 2.0.1-macos2 # build/SpliX-macOS-2.0.1-macos2.pkg (double-click installer)
-./macos/sign-notarize.sh 2.0.1-macos2   # maintainers: Developer ID build + notarization + stapling
+./macos/make-pkg.sh 2.0.1-macos5 # build/SpliX-macOS-2.0.1-macos5.pkg (double-click installer)
+./macos/sign-notarize.sh 2.0.1-macos5   # maintainers: Developer ID build + notarization + stapling
 ```
 
 Install locations: `/Library/Printers/SpliX/rastertoqpdl` and
