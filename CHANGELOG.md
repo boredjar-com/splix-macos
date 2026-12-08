@@ -2,22 +2,27 @@
 
 ## 3.0.0 — 2026-12-08
 
-* **Its own version number.** From 3.0.0 on, SpliX for macOS is numbered `X.Y.Z` and shown as
-  `SpliX for macOS 3.0.0 (SpliX 2.0.1)`; the `-macosN` counter is retired. The installer carries a
-  `VERSION` file, `splix-airprint --version` prints it, and each autosetup run logs it first.
 * **Homebrew upgrades keep your print queues.** They are saved before the old version is
   removed and restored by the installer, even when the printer is off. This protects upgrades
   from 3.0.0 on.
 * **No second queue for the same printer.** The installer no longer adds a queue for a printer
   when a SpliX queue with the same printer address already exists under another name.
-* **Fixed manual two-sided jobs of 31 pages or more**, which hung the filter: the job never
-  finished, present in every earlier release. SpliX keeps 30 pages in memory and swaps the
-  rest to disk; in a manual two-sided job it then lost track of a page on disk and waited for
-  it forever. Upstream SpliX has the same limit (`CACHESIZE=30`). The fix is in
+* **Its own version number.** From 3.0.0 on, SpliX for macOS is numbered `X.Y.Z` and shown as
+  `SpliX for macOS 3.0.0 (SpliX 2.0.1)`; the `-macosN` counter is retired. The installer carries a
+  `VERSION` file, `splix-airprint --version` prints it, and each autosetup run logs it first.
+* **A fix to SpliX's page cache for manual two-sided jobs of 31 pages or more.** SpliX keeps 30
+  pages in memory and swaps the rest to files in `/tmp`; in a manual two-sided job it then lost
+  track of a page on disk and waited for it forever. That happens wherever SpliX can write
+  those files, for example when the filter runs outside the print service, as in the new test
+  `./tests/duplex.sh`. Upstream SpliX has the same limit (`CACHESIZE=30`). Inside the macOS
+  print service it did not show, as far as checked (macOS 27.2.1): the service refuses the
+  swap files, SpliX keeps every page in memory, and the 2.0.1-macos5 filter run with the swap
+  files refused finishes such jobs too
+  ([issue #5](https://github.com/boredjar-com/splix-macos/issues/5)). The fix is in
   `macos/patches/cache.cpp.patch`. In an offline comparison with 2.0.1-macos5 the filter's
   output is byte-identical for jobs that printed before (a test page through all 82 PPDs; the
   ML-2160 one-sided at 1, 5 and 40 pages and manual two-sided at 5, 29 and 30 pages; see
-  `docs/TESTING.md`). New test: `./tests/duplex.sh`.
+  `docs/TESTING.md`).
 
 ## 2.0.1-macos5 — 2026-12-05
 

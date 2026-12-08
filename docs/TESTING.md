@@ -134,3 +134,30 @@ Seen in the same run:
 
 Not tried on Intel: manual two-sided printing, the AirPrint bridge, a signed package opened
 with a double-click, Homebrew.
+
+### Long jobs through the print service (2026-12-08)
+
+macOS 27.2.1 (26B131), Apple silicon, the signed 3.0.0 package installed, no printer: a
+temporary queue with the ML-2160 PPD and a `socket://127.0.0.1` address, with `nc` writing what
+arrives to a file.
+
+| Case | Result |
+|------|--------|
+| 40 pages, manual two-sided (`Duplex=DuplexNoTumble`) | job `completed`, 40 impressions; the bytes received are the same as the filter produces outside the print service for the same file, where the page order is checked (even pages from 40 down to 2, then odd pages from 1 up) |
+| 40 pages, one-sided | job `completed`, 40 impressions; same bytes as outside the print service |
+| SpliX's swap files (`/tmp/splixV2-page*`) | refused by the print service in both jobs: `SpliX Cannot swap a page into disk (1)` in the CUPS error log, 9 times in the two-sided job and 4 times in the one-sided one, and no such file was seen. SpliX keeps those pages in memory (issue #5) |
+
+What this means for the manual two-sided fix of 3.0.0: the hang needs a page on disk, so it
+does not show inside the print service on this macOS. Each filter was also run by hand on
+manual two-sided jobs with writes to `/tmp` refused (`sandbox-exec`), which gives the same 9
+errors for the 40-page job as the print service did:
+
+| Filter | Swap files | Result |
+|--------|------------|--------|
+| 2.0.1-macos5, from the published package | refused | 31, 40 and 50 pages finish, 3 runs each, with the same bytes as 3.0.0 |
+| 3.0.0 | refused | 31, 40 and 50 pages finish, with the same bytes as with swap files allowed |
+| 2.0.1-macos5 | allowed | 40 pages: hangs (stopped after 30 s) |
+| 3.0.0 | allowed | 31, 40 and 50 pages finish in the right page order (what `tests/duplex.sh` checks) |
+
+Not checked: whether macOS 12 to 26 refuse the swap files too, the 2.0.1-macos5 filter inside
+the print service itself, and paper.
