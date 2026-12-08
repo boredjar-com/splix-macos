@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 — unreleased
+## 3.0.0 — 2026-12-08
 
 * **Its own version number.** From 3.0.0 on, SpliX for macOS is numbered `X.Y.Z` and shown as
   `SpliX for macOS 3.0.0 (SpliX 2.0.1)`; the `-macosN` counter is retired. The installer carries a
