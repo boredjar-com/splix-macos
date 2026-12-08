@@ -105,3 +105,32 @@ raster file with the same arguments and the same PPD, and their output was compa
 |------|-----------|--------|
 | Jobs that printed before: the one-page test page through all 82 PPDs (A4); the ML-2160 one-sided at 1, 5 and 40 pages (A4); the ML-2160 manual two-sided at 5, 29 and 30 pages (A4, `Duplex=DuplexNoTumble`) | the 2.0.1-macos5 filter | byte-identical: 88 identical, 0 different; every run of both filters exited 0 |
 | Jobs that hung before: the ML-2160 manual two-sided at 31, 32, 33, 50 and 70 pages | the 2.0.1-macos5 sources built with `CACHESIZE=100`, so that no page is swapped to disk (the 2.0.1-macos5 filter itself hangs at 31, 32, 33 and 50 pages under `./tests/duplex.sh`) | byte-identical: the fixed filter, which keeps 30 pages in memory and swaps the rest, prints what the unlimited cache prints |
+
+### Install and print over USB on an Intel Mac (2026-12-08)
+
+macOS 26.7.3 (25G342), Intel (x86_64), Samsung ML-2160 on a USB cable. The development package
+`SpliX-macOS-3.0.0-dev.pkg`, unsigned, was built from the 3.0.0 development tree on an Apple
+silicon Mac that cannot run Intel programs, so this is the first time the x86_64 half of the
+filter ran. Before the install the Mac had no SpliX and no Samsung driver, and two print
+queues: an office AirPrint printer and the same ML-2160 as shared by another Mac.
+
+| Scenario | How | Result |
+|----------|-----|--------|
+| Package install | `sudo installer -pkg SpliX-macOS-3.0.0-dev.pkg -target /` | receipt `com.boredjar.splix-macos` 3.0.0, 82 PPDs; `VERSION`, `splix-airprint --version` and the first line of `autosetup.log` say `SpliX for macOS 3.0.0-dev (SpliX 2.0.1)` |
+| Installer auto-setup over USB | printer connected and on before the install | queue `Samsung_ML-2160` created for `usb://Samsung/ML-2160%20Series?serial=…` with `SpliX-ml2160.ppd.gz`, A4 (`en_ES` locale) |
+| Queues that were already there | `lpstat -v` and each queue's PPD, before and after | both unchanged |
+| Print over USB | `lp -d Samsung_ML-2160` with the one-page test PDF | page printed correctly, job `completed` |
+| Uninstall | `sudo /Library/Printers/SpliX/splix-uninstall.sh` | queue `Samsung_ML-2160` removed; the two earlier queues still there |
+
+Seen in the same run:
+
+* Auto-setup also counted the AirPrint bridge of another Mac on the network as a Samsung
+  printer (`no SpliX PPD for Samsung 'ML-2160 (SpliX)'` in the log). It made no queue for it
+  (issue #2).
+* The default printer that `lpstat -d` shows to the user was the shared queue before the
+  install, the new queue after the install and the print, and none after the uninstall.
+  Whether the installer or macOS's "last printer used" setting moved it was not established
+  (issue #3).
+
+Not tried on Intel: manual two-sided printing, the AirPrint bridge, a signed package opened
+with a double-click, Homebrew.
